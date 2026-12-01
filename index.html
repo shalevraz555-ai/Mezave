@@ -114,6 +114,17 @@ select.sort{border:1px solid var(--line);background:var(--surface);border-radius
 .gbtn svg{width:20px;height:20px}
 .account{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:.9rem}
 .account img{width:32px;height:32px;border-radius:50%}
+.rc-row{display:grid;gap:8px;padding:12px 0;border-top:1px solid var(--line)}
+.rc-row:first-child{border-top:0}
+.rc-row.skip{opacity:.55}
+.rc-top{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.rc-top b{min-width:0;overflow-wrap:anywhere}
+.rc-ctl{display:grid;grid-template-columns:minmax(0,1fr) 84px;gap:8px}
+.rc-ctl select,.rc-ctl input,.rc-new{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:8px 10px;width:100%;min-width:0;font:inherit;color:inherit}
+.rc-summary{display:flex;gap:8px;flex-wrap:wrap;color:var(--muted);font-size:.9rem}
+.spinner{width:22px;height:22px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;display:inline-block;vertical-align:middle;margin-inline-end:8px}
+@media (prefers-reduced-motion:no-preference){.spinner{animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}}
+.err small{display:block;color:var(--muted);direction:ltr;text-align:left;overflow-wrap:anywhere;margin-top:6px;font-size:.75rem}
 .toast{position:fixed;bottom:calc(84px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:999px;z-index:30;font-weight:600;max-width:calc(100% - 32px)}
 @media (prefers-reduced-motion:no-preference){.sheet{animation:up .18s ease-out}@keyframes up{from{transform:translateY(24px);opacity:.6}}}
 </style>
@@ -174,8 +185,9 @@ select.sort{border:1px solid var(--line);background:var(--surface);border-radius
 </section>
 </div>
 <div class="fab-bar" id="fab-bar" hidden>
-<button class="btn primary" id="add-btn" type="button">+ מוצר חדש</button>
-<button class="btn" id="scan-btn" type="button">סריקת ברקוד</button>
+<button class="btn primary" id="add-btn" type="button">+ מוצר</button>
+<button class="btn" id="scan-btn" type="button">ברקוד</button>
+<button class="btn" id="rc-btn" type="button">קבלה</button>
 </div>
 <div class="overlay" id="scan-overlay" hidden dir="rtl" lang="he">
 <div class="sheet" role="dialog" aria-labelledby="scan-title">
@@ -220,6 +232,24 @@ select.sort{border:1px solid var(--line);background:var(--surface);border-radius
 <button class="btn danger" type="button" id="del" hidden>מחיקה</button>
 </div>
 </form>
+</div>
+<div class="overlay" id="rc-overlay" hidden>
+<div class="sheet" role="dialog" aria-labelledby="rc-title">
+<h2 id="rc-title">עדכון מלאי מקבלה</h2>
+<div id="rc-start" class="scan-drop">
+<strong>צלמו קבלה או בחרו קבלה דיגיטלית</strong>
+<div class="filters" style="justify-content:center">
+<label class="btn primary" for="rc-cam">צילום קבלה</label>
+<label class="btn" for="rc-file">PDF או צילום מסך</label>
+</div>
+<span class="hint">הקבלה נשלחת לקריאה ב־Gemini של Google. לפני שהמלאי מתעדכן תוכלו לבדוק ולתקן כל שורה.</span>
+</div>
+<input id="rc-cam" type="file" accept="image/*" capture="environment" hidden>
+<input id="rc-file" type="file" accept="image/*,application/pdf" hidden>
+<div id="rc-status"></div>
+<div id="rc-review"></div>
+<div class="sheet-actions"><button class="btn primary" type="button" id="rc-apply" hidden>עדכון המלאי</button><button class="btn ghost" type="button" id="rc-close">סגירה</button></div>
+</div>
 </div>
 <div class="toast" id="toast" hidden role="status"></div>
 <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
@@ -453,7 +483,7 @@ const data = {
 name, location: $("#f-loc").value, category: $("#f-cat").value,
 qty: Math.max(0, Number($("#f-qty").value) || 0), unit: $("#f-unit").value,
 min: Math.max(0, Number($("#f-min").value) || 0), expiry: $("#f-exp").value || "",
-barcode: cleanCode($("#f-code").value),
+barcode: cleanCode($("#f-code").value), aliases: prev?.aliases || [],
 updated: Date.now(), created: prev?.created || Date.now(),
 };
 const id = ui.editId || newId();
@@ -582,6 +612,173 @@ try { await save("items", it.id, { ...strip(it), qty: qtyOf(it), barcode: code, 
 });
 return sel;
 }
+
+/* ---------- receipts: Gemini through Firebase AI Logic ---------- */
+const AI_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"];
+let aiModels = null, rc = null, rcBusy = false;
+const norm = s => String(s || "").replace(/["'״׳.,\-*]/g, " ").replace(/\s+/g, " ").trim();
+async function getModels(){
+if (aiModels) return aiModels;
+const m = await import("https://www.gstatic.com/firebasejs/13.4.0/firebase-ai.js");
+const ai = m.getAI(fbApp, { backend: new m.GoogleAIBackend() });
+aiModels = AI_MODELS.map(model => m.getGenerativeModel(ai, { model, generationConfig: { responseMimeType: "application/json", temperature: 0 } }));
+return aiModels;
+}
+function readAsBase64(blob){
+return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(blob); });
+}
+async function fileToPart(file){
+if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)){
+if (file.size > 15e6) throw { code: "too-big" };
+return { inlineData: { data: await readAsBase64(file), mimeType: "application/pdf" } };
+}
+const { img, url } = await loadImage(file);
+const c = toCanvas(img, 2000, false); URL.revokeObjectURL(url);
+const data = c.toDataURL("image/jpeg", 0.85).split(",")[1];
+return { inlineData: { data, mimeType: "image/jpeg" } };
+}
+function receiptPrompt(){
+const known = items.map(it => ({ id: it.id, name: it.name, unit: it.unit || "" }));
+return `קיבלת קבלה מסופרמרקט או חנות בישראל (תמונה או PDF). חלץ את המוצרים שנקנו.
+החזר JSON בלבד, בפורמט:
+{"store": string|null, "date": "YYYY-MM-DD"|null, "items": [{"receipt_name": string, "qty": number, "unit": string, "barcode": string|null, "clean_name": string, "category": string, "location": string, "match_id": string|null}]}
+כללים:
+- receipt_name: שם המוצר בדיוק כפי שהוא כתוב בקבלה.
+- qty: כמה יחידות נקנו. מוצר שנשקל: המשקל בק"ג ו-unit "ק״ג". אחרת unit אחד מ: ${UNITS.join(", ")}.
+- barcode: קוד מוצר או ברקוד של 7 עד 13 ספרות אם מופיע בשורה, אחרת null.
+- clean_name: שם קצר וברור בעברית, כמו "חלב 3%", "פסטה פנה", "עגבניות".
+- category: אחת מ: ${CATS.join(", ")}.
+- location: אחת מ: מזווה, מקרר, מקפיא.
+- match_id: אם המוצר הוא אחד מהמוצרים הקיימים ברשימה למטה, ה-id שלו. אחרת null.
+- דלג על שורות שאינן מוצרים: הנחות, מבצעים, פיקדון, שקיות, סה"כ, מע"מ, תשלום, עודף, מועדון.
+- מוצר שמופיע כמה פעמים: שורה אחת עם סכום הכמויות.
+- אם זו לא קבלה: {"items": []}.
+מוצרים קיימים: ${JSON.stringify(known)}`;
+}
+function parseJSON(t){
+t = String(t || ""); const i = t.indexOf("{"), j = t.lastIndexOf("}");
+if (i < 0 || j < i) throw { code: "bad-json" };
+return JSON.parse(t.slice(i, j + 1));
+}
+async function readReceipt(part){
+const models = await getModels();
+let last;
+for (const model of models){
+try { const r = await model.generateContent([receiptPrompt(), part]); return parseJSON(r.response.text()); }
+catch(e){ last = e; const m = String((e && (e.message || e.code)) || e); if (!/not.?found|404|unavailable|503|overload|429|quota|exhaust/i.test(m)) break; }
+}
+throw last;
+}
+function errText(e){
+const m = String((e && (e.message || e.code)) || e || "");
+if (e && e.code === "too-big") return "הקובץ גדול מדי. נסו צילום מסך של הקבלה.";
+if (e && e.code === "bad-json") return "לא הצלחנו להבין את התשובה. נסו שוב, או צלמו את הקבלה מקרוב יותר.";
+if (/app.?check/i.test(m)) return "Firebase חוסם את הבקשה בגלל App Check. צריך לבטל את האכיפה של App Check עבור AI Logic.";
+if (/429|quota|exhaust/i.test(m)) return "הגעתם למכסה החינמית של Gemini לעכשיו. נסו שוב מאוחר יותר.";
+if (/403|permission|not been used|disabled|not enabled|api key|failed to fetch dynamically|importing a module/i.test(m)) return "קריאת קבלות עוד לא הופעלה בפרויקט Firebase (AI Logic). צריך להפעיל אותה בקונסול.";
+if (!navigator.onLine) return "אין חיבור לאינטרנט. קריאת קבלה צריכה חיבור.";
+return "קריאת הקבלה נכשלה. נסו שוב.";
+}
+function matchFor(l){
+if (l.barcode){ const b = cleanCode(l.barcode); const it = items.find(x => x.barcode && x.barcode === b); if (it) return it.id; }
+const n = norm(l.receipt_name);
+const al = items.find(x => (x.aliases || []).some(a => norm(a) === n)); if (al) return al.id;
+if (l.match_id && items.some(x => x.id === l.match_id)) return l.match_id;
+const same = items.find(x => norm(x.name) === norm(l.clean_name)); if (same) return same.id;
+return "new";
+}
+function openReceipt(){
+rc = null; $("#rc-review").replaceChildren(); $("#rc-status").replaceChildren();
+$("#rc-start").hidden = false; $("#rc-apply").hidden = true; $("#rc-apply").disabled = false;
+$("#rc-overlay").hidden = false;
+}
+function closeReceipt(){ if (rcBusy) return; $("#rc-overlay").hidden = true; rc = null; }
+$("#rc-btn").onclick = openReceipt;
+$("#rc-close").onclick = () => { rcBusy = false; closeReceipt(); };
+$("#rc-overlay").addEventListener("click", e => { if (e.target.id === "rc-overlay") closeReceipt(); });
+async function onReceiptFile(e){
+const file = e.target.files && e.target.files[0]; e.target.value = ""; if (!file) return;
+const st = $("#rc-status");
+$("#rc-start").hidden = true; $("#rc-review").replaceChildren();
+st.replaceChildren(el("div",{class:"scan-result"}, el("div",{}, el("span",{class:"spinner","aria-hidden":"true"}), "קורא את הקבלה… זה לוקח כמה שניות")));
+rcBusy = true;
+try {
+const res = await readReceipt(await fileToPart(file));
+if (!rcBusy) return;
+const lines = (Array.isArray(res.items) ? res.items : []).filter(l => l && l.receipt_name).map(l => ({
+receipt_name: String(l.receipt_name).slice(0, 80), clean_name: String(l.clean_name || l.receipt_name).slice(0, 60),
+qty: Math.max(0, Math.round((Number(l.qty) || 1) * 100) / 100), unit: String(l.unit || ""),
+barcode: l.barcode ? cleanCode(l.barcode) : "", category: String(l.category || ""), location: String(l.location || ""),
+match_id: l.match_id ? String(l.match_id) : null }));
+lines.forEach(l => { l.choice = matchFor(l); l.newName = l.clean_name; });
+if (!lines.length){ st.replaceChildren(el("div",{class:"scan-result"}, el("strong",{text:"לא נמצאו מוצרים בקבלה."}), el("span",{class:"hint",text:"ודאו שכל הקבלה נכנסה לתמונה ושהיא חדה, ונסו שוב."}))); $("#rc-start").hidden = false; return; }
+rc = { store: res.store ? String(res.store).slice(0, 40) : "", date: /^\d{4}-\d{2}-\d{2}$/.test(res.date || "") ? res.date : "", lines };
+st.replaceChildren(); renderReceipt();
+} catch(err){
+console.error(err);
+const msg = String((err && (err.message || err.code)) || err || "").slice(0, 200);
+st.replaceChildren(el("div",{class:"scan-result err"}, el("strong",{text:errText(err)}), msg ? el("small",{text:msg}) : null));
+$("#rc-start").hidden = false;
+} finally { rcBusy = false; }
+}
+$("#rc-cam").addEventListener("change", onReceiptFile);
+$("#rc-file").addEventListener("change", onReceiptFile);
+function renderReceipt(){
+if (!rc) return;
+const sorted = [...items].sort((a,b)=>(a.name||"").localeCompare(b.name||"","he"));
+const known = rc.lines.filter(l => l.choice !== "new" && l.choice !== "skip").length;
+const head = el("div",{class:"rc-summary"},
+rc.store ? el("span",{text:rc.store}) : null, rc.date ? el("span",{text:fmtDate(rc.date)}) : null,
+el("span",{text:`${rc.lines.length} שורות · ${known} זוהו במזווה`}));
+const rows = rc.lines.map((l, i) => {
+const sel = el("select",{id:"rc-sel-"+i,"aria-label":"לאן לשייך את "+l.receipt_name},
+el("option",{value:"new",text:"+ מוצר חדש"}),
+el("option",{value:"skip",text:"לא להוסיף למלאי"}),
+el("optgroup",{label:"מוצרים במזווה"}, sorted.map(it => el("option",{value:it.id,text:it.name}))));
+sel.value = l.choice;
+sel.addEventListener("change", () => { l.choice = sel.value; renderReceipt(); });
+const qty = el("input",{id:"rc-qty-"+i,type:"number",min:"0",step:"0.1",inputmode:"decimal",value:String(l.qty),"aria-label":"כמות"});
+qty.addEventListener("input", () => { l.qty = qty.value; });
+const nn = l.choice === "new" ? el("input",{id:"rc-name-"+i,class:"rc-new",value:l.newName,maxlength:"60","aria-label":"שם המוצר החדש"}) : null;
+if (nn) nn.addEventListener("input", () => { l.newName = nn.value; });
+return el("div",{class:"rc-row"+(l.choice==="skip"?" skip":"")},
+el("div",{class:"rc-top"}, el("b",{text:l.receipt_name}), el("span",{class:"hint",text:l.unit||""})),
+el("div",{class:"rc-ctl"}, sel, qty), nn);
+});
+$("#rc-review").replaceChildren(head, el("div",{}, rows));
+$("#rc-apply").hidden = false;
+}
+$("#rc-apply").onclick = async () => {
+if (!rc) return;
+const btn = $("#rc-apply"); btn.disabled = true; btn.textContent = "מעדכן…";
+const add = new Map(), aliasMap = new Map(), codeMap = new Map(), news = [];
+for (const l of rc.lines){
+const q = Math.max(0, Number(l.qty) || 0); if (l.choice === "skip" || !q) continue;
+if (l.choice === "new"){ news.push({ l, q }); continue; }
+add.set(l.choice, (add.get(l.choice) || 0) + q);
+if (!aliasMap.has(l.choice)) aliasMap.set(l.choice, []);
+aliasMap.get(l.choice).push(norm(l.receipt_name));
+if (l.barcode) codeMap.set(l.choice, l.barcode);
+}
+let up = 0, cr = 0;
+for (const [id, q] of add){
+const it = items.find(x => x.id === id); if (!it) continue;
+const aliases = Array.from(new Set([...(it.aliases || []), ...aliasMap.get(id)].filter(Boolean))).slice(-20);
+const data = { ...strip(it), qty: Math.round((qtyOf(it) + q) * 10) / 10, aliases, updated: Date.now() };
+if (!it.barcode && codeMap.get(id)) data.barcode = codeMap.get(id);
+pending.delete(id); clearTimeout(timers.get(id));
+save("items", id, data).catch(() => {}); up++;
+}
+for (const { l, q } of news){
+const data = { name: (l.newName || l.clean_name).trim().slice(0, 60) || l.receipt_name, location: LOCS.includes(l.location) ? l.location : "מזווה",
+category: CATS.includes(l.category) ? l.category : "אחר", qty: q, unit: UNITS.includes(l.unit) ? l.unit : "יח׳", min: 1, expiry: "",
+barcode: l.barcode || "", aliases: [norm(l.receipt_name)].filter(Boolean), updated: Date.now(), created: Date.now() };
+save("items", newId(), data).catch(() => {}); cr++;
+}
+btn.textContent = "עדכון המלאי";
+rcBusy = false; closeReceipt();
+toast(up || cr ? `המלאי עודכן: ${up} מוצרים עודכנו, ${cr} נוספו` : "לא היה מה לעדכן");
+};
 /* ---------- controls ---------- */
 $("#add-btn").onclick = () => openSheet();
 $("#tab-stock").onclick = () => { ui.tab = "stock"; render(); };
