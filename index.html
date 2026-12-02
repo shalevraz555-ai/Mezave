@@ -255,7 +255,7 @@ select.sort{border:1px solid var(--line);background:var(--surface);border-radius
 <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
-import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app-check.js";
+import { initializeAppCheck, getToken, ReCaptchaEnterpriseProvider } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app-check.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 const firebaseConfig = {
@@ -267,7 +267,8 @@ messagingSenderId: "362316825685",
 appId: "1:362316825685:web:a93e9e7a77fdfca92f40dc"
 };
 const fbApp = initializeApp(firebaseConfig);
-try { initializeAppCheck(fbApp, { provider: new ReCaptchaEnterpriseProvider("6Lf5uz0uAAAAAN7m9vAuLvP4rcMBX33DA52kTWTd"), isTokenAutoRefreshEnabled: true }); } catch(e) { console.error("appcheck", e); }
+let appCheck = null, acErr = "";
+try { appCheck = initializeAppCheck(fbApp, { provider: new ReCaptchaEnterpriseProvider("6Lf5uz0uAAAAAN7m9vAuLvP4rcMBX33DA52kTWTd"), isTokenAutoRefreshEnabled: true }); } catch(e) { acErr = String((e && (e.code || e.message)) || e); console.error("appcheck", e); }
 const auth = getAuth(fbApp);
 let fs;
 try { fs = initializeFirestore(fbApp, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }); }
@@ -289,6 +290,4 @@ for (const [k,v] of Object.entries(props)){
 if (k === "class") n.className = v;
 else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
 else if (k === "text") n.textContent = v;
-else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v);
-}
-for (const c of kids.flat()) if (c != null && c !== fals
+else if (v !== false && v !=
