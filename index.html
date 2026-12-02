@@ -672,9 +672,14 @@ return JSON.parse(t.slice(i, j + 1));
 async function readReceipt(part){
 const models = await getModels();
 let last;
+const retryable = m => /not.?found|404|500|502|503|504|internal|unavailable|overload|high demand|demand|429|quota|exhaust|deadline|timeout/i.test(m);
+const prompt = receiptPrompt();
+for (let round = 0; round < 3; round++){
 for (const model of models){
-try { const r = await model.generateContent([receiptPrompt(), part]); return parseJSON(r.response.text()); }
-catch(e){ last = e; const m = String((e && (e.message || e.code)) || e); if (!/not.?found|404|unavailable|503|overload|429|quota|exhaust/i.test(m)) break; }
+try { const r = await model.generateContent([prompt, part]); return parseJSON(r.response.text()); }
+catch(e){ last = e; const m = String((e && (e.message || e.code)) || e); if (!retryable(m)) throw e; }
+}
+await new Promise(r => setTimeout(r, 2500 * (round + 1)));
 }
 throw last;
 }
@@ -683,6 +688,7 @@ const m = String((e && (e.message || e.code)) || e || "");
 if (e && e.code === "too-big") return "הקובץ גדול מדי. נסו צילום מסך של הקבלה.";
 if (e && e.code === "bad-json") return "לא הצלחנו להבין את התשובה. נסו שוב, או צלמו את הקבלה מקרוב יותר.";
 if (/app.?check/i.test(m)) return "Firebase חוסם את הבקשה בגלל App Check. צריך לבטל את האכיפה של App Check עבור AI Logic.";
+if (/500|503|high demand|demand|unavailable|overload/i.test(m)) return "Gemini עמוס כרגע אצל Google. נסו שוב בעוד דקה או שתיים.";
 if (/429|quota|exhaust/i.test(m)) return "הגעתם למכסה החינמית של Gemini לעכשיו. נסו שוב מאוחר יותר.";
 if (/403|permission|not been used|disabled|not enabled|api key|failed to fetch dynamically|importing a module/i.test(m)) return "קריאת קבלות עוד לא הופעלה בפרויקט Firebase (AI Logic). צריך להפעיל אותה בקונסול.";
 if (!navigator.onLine) return "אין חיבור לאינטרנט. קריאת קבלה צריכה חיבור.";
@@ -728,7 +734,7 @@ console.error(err);
 let msg = String((err && (err.message || err.code)) || err || "").slice(0, 200);
 let ac = "אתחול App Check: " + (acErr ? "נכשל (" + acErr.slice(0,120) + ")" : appCheck ? "הצליח" : "לא בוצע");
 if (appCheck){ try { const t = await acMod.getToken(appCheck, false); ac += " · טוקן: " + (t && t.token ? "התקבל" : "ריק"); } catch(e2){ ac += " · טוקן נכשל: " + String((e2 && (e2.code || e2.message)) || e2).slice(0,160); } }
-msg += " | " + ac + " | גרסה 6";
+msg += " | " + ac + " | גרסה 7";
 st.replaceChildren(el("div",{class:"scan-result err"}, el("strong",{text:errText(err)}), msg ? el("small",{text:msg}) : null));
 $("#rc-start").hidden = false;
 } finally { rcBusy = false; }
