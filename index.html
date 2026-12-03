@@ -145,7 +145,7 @@ select.sort{border:1px solid var(--line);background:var(--surface);border-radius
 <h1>המזווה שלי</h1>
 <p class="sub" id="subline">מה יש בבית, מה עומד לפוג ומה צריך לקנות</p>
 </div>
-<div class="account"><img id="avatar" alt="" hidden referrerpolicy="no-referrer"><button class="btn ghost" id="pn-btn" type="button" aria-label="התראות לטלפון">🔔</button><button class="btn ghost" id="logout-btn" type="button">יציאה</button></div>
+<div class="account"><img id="avatar" alt="" hidden referrerpolicy="no-referrer"><button class="btn ghost" id="bk-btn" type="button" aria-label="גיבוי וייצוא">גיבוי</button><button class="btn ghost" id="logout-btn" type="button">יציאה</button></div>
 </header>
 <section class="stats" id="stats" aria-label="סיכום"></section>
 <div class="tabs" role="tablist">
@@ -259,23 +259,14 @@ select.sort{border:1px solid var(--line);background:var(--surface);border-radius
 <div class="sheet-actions"><button class="btn ghost" type="button" id="ex-close">סגירה</button></div>
 </div>
 </div>
-<div class="overlay" id="pn-overlay" hidden dir="rtl" lang="he">
-<div class="sheet" role="dialog" aria-labelledby="pn-title">
-<h2 id="pn-title">התראות לטלפון (גם כשהאפליקציה סגורה)</h2>
-<p class="hint">ההתראות עוברות דרך שירות חינמי בשם ntfy. כל אחד מבני הבית עושה את השלבים האלה פעם אחת בטלפון שלו.</p>
-<ol style="margin:0;padding-inline-start:20px;display:grid;gap:8px">
-<li>מתקינים את האפליקציה <b>ntfy</b> מ־Google Play: <a id="pn-store" href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener">קישור להתקנה</a></li>
-<li>מקלידים כאן את אותו "שם משפחתי" בשני הטלפונים (לפחות 12 תווים, באנגלית ומספרים), או לוחצים "יצירת שם":</li>
-</ol>
-<div class="filters"><input id="pn-base" type="text" dir="ltr" autocomplete="off" placeholder="לדוגמה: mezave-k8x2p9q4w7" style="flex:1;min-width:0"><button class="btn" type="button" id="pn-gen">יצירת שם</button></div>
-<button class="btn primary" type="button" id="pn-save">שמירה</button>
-<div id="pn-after" hidden style="display:grid;gap:8px">
-<p>3. באפליקציית ntfy לוחצים על <b>+</b> ומקלידים את שם הערוץ הבא, בדיוק כמו שהוא (השרת נשאר ntfy.sh):</p>
-<code id="pn-mytopic" style="direction:ltr;user-select:all;padding:8px;font-size:1rem"></code>
-<button class="btn" type="button" id="pn-copy">העתקת שם הערוץ</button>
-<button class="btn" type="button" id="pn-test">שליחת הודעת בדיקה לעצמי</button>
-</div>
-<div class="sheet-actions"><button class="btn ghost" type="button" id="pn-close">סגירה</button></div>
+<div class="overlay" id="bk-overlay" hidden dir="rtl" lang="he">
+<div class="sheet" role="dialog" aria-labelledby="bk-title">
+<h2 id="bk-title">גיבוי וייצוא</h2>
+<p class="hint">הקובץ נשלח אליך דרך תפריט השיתוף של הטלפון. אפשר לשמור אותו בדרייב, לשלוח לעצמך במייל או בוואטסאפ.</p>
+<button class="btn primary" type="button" id="bk-csv">ייצוא לאקסל (CSV)</button>
+<button class="btn" type="button" id="bk-json">קובץ גיבוי מלא (JSON)</button>
+<p class="hint">ה־CSV נפתח באקסל או ב־Google Sheets. קובץ ה־JSON שומר את כל הנתונים כדי שאפשר יהיה לשחזר אותם.</p>
+<div class="sheet-actions"><button class="btn ghost" type="button" id="bk-close">סגירה</button></div>
 </div>
 </div>
 <div class="toast" id="toast" hidden role="status"></div>
@@ -816,7 +807,7 @@ console.error(err);
 let msg = String((err && (err.message || err.code)) || err || "").slice(0, 200);
 let ac = "אתחול App Check: " + (acErr ? "נכשל (" + acErr.slice(0,120) + ")" : appCheck ? "הצליח" : "לא בוצע");
 if (appCheck){ try { const t = await acMod.getToken(appCheck, false); ac += " · טוקן: " + (t && t.token ? "התקבל" : "ריק"); } catch(e2){ ac += " · טוקן נכשל: " + String((e2 && (e2.code || e2.message)) || e2).slice(0,160); } }
-msg += " | " + ac + " | גרסה 12";
+msg += " | " + ac + " | גרסה 13";
 st.replaceChildren(el("div",{class:"scan-result err"}, el("strong",{text:errText(err)}), msg ? el("small",{text:msg}) : null));
 $("#rc-start").hidden = false;
 } finally { rcBusy = false; }
@@ -909,7 +900,6 @@ try {
 const u = auth.currentUser;
 await save("shop", newId(), { text: t.slice(0,80), done: false, created: Date.now(), by: u?.email || "", byName: (u?.displayName || "").split(" ")[0] });
 if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => {});
-pushToPartner(t);
 } catch {}
 });
 $("#clear-done").onclick = async () => {
@@ -949,39 +939,30 @@ else if (e && e.code === "auth/unauthorized-domain") showGate("הכתובת של
 else if (e && e.code !== "auth/popup-closed-by-user" && e.code !== "auth/cancelled-popup-request") toast("הכניסה לא הצליחה, נסו שוב");
 }
 }
-/* ---------- push via ntfy ---------- */
-const WIFE = "shlomitraz5@gmail.com";
-const pnBase = () => { try { return localStorage.getItem("pnBase") || ""; } catch { return ""; } };
-const roleOf = email => String(email || "").toLowerCase() === WIFE ? "w" : "h";
-const topicFor = (base, role) => base + "-" + role;
-async function ntfySend(topic, message){
-const r = await fetch("https://ntfy.sh/", { method: "POST", body: JSON.stringify({ topic, title: "המזווה שלי", message, priority: 3, tags: ["shopping_cart"] }) });
-if (!r.ok) throw new Error("ntfy " + r.status);
+/* ---------- backup / export ---------- */
+function csvCell(v){ v = v == null ? "" : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g,'""') + '"' : v; }
+function buildCsv(){
+const head = ["שם","מיקום","קטגוריה","כמות","יחידה","מינימום","תוקף","ברקוד"];
+const rows = items.map(it => [it.name, it.location, it.category, qtyOf(it), it.unit, it.min, it.expiry, it.barcode].map(csvCell).join(","));
+const shop = extras.map(x => [x.text, "", "", "", "", "", "", ""].map(csvCell).join(","));
+return "\ufeff" + [head.join(","), ...rows, "", "רשימת קניות (ידנית):", ...shop].join("\r\n");
 }
-async function pushToPartner(text){
+async function deliverFile(name, type, text){
+const file = new File([text], name, { type });
 try {
-const base = pnBase(), u = auth.currentUser; if (!base || !u) return;
-const partner = roleOf(u.email) === "w" ? "h" : "w";
-const who = roleOf(u.email) === "w" ? "שלומית הוסיפה" : ((u.displayName || "").split(" ")[0] ? (u.displayName.split(" ")[0] + " הוסיף/ה") : "מישהו מבני הבית הוסיף/ה");
-await ntfySend(topicFor(base, partner), who + " מוצרים לרשימת קניות" + (text ? "" : ""));
-} catch(e){ console.error("push", e); }
+if (navigator.canShare && navigator.canShare({ files: [file] })){ await navigator.share({ files: [file], title: "המזווה שלי" }); return; }
+} catch(e){ if (e && e.name === "AbortError") return; }
+const url = URL.createObjectURL(file), a = document.createElement("a");
+a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+toast("הקובץ נשמר בהורדות");
 }
-function openPn(){
-const u = auth.currentUser; $("#pn-base").value = pnBase(); $("#pn-overlay").hidden = false;
-const show = () => { const b = pnBase(); $("#pn-after").hidden = !b; if (b && u){ $("#pn-mytopic").textContent = topicFor(b, roleOf(u.email)); } };
-show(); openPn.show = show;
-}
-$("#pn-btn").onclick = openPn;
-$("#pn-close").onclick = () => { $("#pn-overlay").hidden = true; };
-$("#pn-gen").onclick = () => { const a = new Uint8Array(8); crypto.getRandomValues(a); $("#pn-base").value = "mezave-" + [...a].map(x => "abcdefghjkmnpqrstuvwxyz23456789"[x % 31]).join(""); };
-$("#pn-save").onclick = () => {
-const v = $("#pn-base").value.trim().toLowerCase();
-if (!/^[a-z0-9-]{12,60}$/.test(v)){ toast("שם באנגלית ומספרים, לפחות 12 תווים"); return; }
-try { localStorage.setItem("pnBase", v); } catch {}
-openPn.show(); toast("נשמר. עכשיו שלב 3");
-};
-$("#pn-copy").onclick = async () => { try { await navigator.clipboard.writeText($("#pn-mytopic").textContent); toast("הועתק"); } catch { toast("סמנו והעתיקו ידנית"); } };
-$("#pn-test").onclick = async () => { try { await ntfySend($("#pn-mytopic").textContent, "בדיקה: ההתראות עובדות"); toast("נשלחה. בדקו בטלפון"); } catch { toast("השליחה נכשלה"); } };
+function openBackup(){ $("#bk-overlay").hidden = false; }
+$("#bk-btn").onclick = openBackup;
+$("#bk-close").onclick = () => { $("#bk-overlay").hidden = true; };
+$("#bk-overlay").addEventListener("click", e => { if (e.target.id === "bk-overlay") $("#bk-overlay").hidden = true; });
+const stamp = () => todayStr();
+$("#bk-csv").onclick = () => deliverFile(`mezave-${stamp()}.csv`, "text/csv", buildCsv());
+$("#bk-json").onclick = () => deliverFile(`mezave-backup-${stamp()}.json`, "application/json", JSON.stringify({ app: "mezave", exported: new Date().toISOString(), items: items.map(({...r}) => r), shop: extras.map(({...r}) => r) }, null, 1));
 async function handleShared(){
 try {
 if (!("caches" in window)) return;
