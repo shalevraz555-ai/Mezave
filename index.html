@@ -306,7 +306,7 @@ for (const c of kids.flat()) if (c != null && c !== false) n.append(c instanceof
 return n;
 }
 let toastT;
-function toast(msg){ const t=$("#toast"); t.textContent=msg; t.hidden=false; clearTimeout(toastT); toastT=setTimeout(()=>t.hidden=true,2400); }
+function toast(msg, ms){ const t=$("#toast"); t.textContent=msg; t.hidden=false; clearTimeout(toastT); toastT=setTimeout(()=>t.hidden=true,ms||2400); }
 /* ---------- dates ---------- */
 function todayStr(){ const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
 function daysLeft(exp){
@@ -796,7 +796,7 @@ console.error(err);
 let msg = String((err && (err.message || err.code)) || err || "").slice(0, 200);
 let ac = "אתחול App Check: " + (acErr ? "נכשל (" + acErr.slice(0,120) + ")" : appCheck ? "הצליח" : "לא בוצע");
 if (appCheck){ try { const t = await acMod.getToken(appCheck, false); ac += " · טוקן: " + (t && t.token ? "התקבל" : "ריק"); } catch(e2){ ac += " · טוקן נכשל: " + String((e2 && (e2.code || e2.message)) || e2).slice(0,160); } }
-msg += " | " + ac + " | גרסה 9";
+msg += " | " + ac + " | גרסה 10";
 st.replaceChildren(el("div",{class:"scan-result err"}, el("strong",{text:errText(err)}), msg ? el("small",{text:msg}) : null));
 $("#rc-start").hidden = false;
 } finally { rcBusy = false; }
@@ -869,7 +869,11 @@ $("#extra-form").addEventListener("submit", async e => {
 e.preventDefault();
 const t = $("#extra-input").value.trim(); if (!t) return;
 $("#extra-input").value = "";
-try { await save("shop", newId(), { text: t.slice(0,80), done: false, created: Date.now() }); } catch {}
+try {
+const u = auth.currentUser;
+await save("shop", newId(), { text: t.slice(0,80), done: false, created: Date.now(), by: u?.email || "", byName: (u?.displayName || "").split(" ")[0] });
+if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => {});
+} catch {}
 });
 $("#clear-done").onclick = async () => {
 const done = extras.filter(x => x.done);
@@ -934,7 +938,22 @@ const denied = () => { unsubs.forEach(u => u()); unsubs = []; showGate(`לחשב
 const onErr = e => { if (e && e.code === "permission-denied") denied(); else { mode = "db"; render(); toast("בעיה בטעינת הנתונים"); } };
 const ready = k => { seen[k] = true; if (seen.items && seen.shop){ const first = mode !== "db"; mode = "db"; if (first) setTimeout(handleShared, 300); } };
 unsubs.push(onSnapshot(collection(fs, "items"), snap => { items = snap.docs.map(d => ({ id: d.id, ...d.data() })); ready("items"); render(); }, onErr));
-unsubs.push(onSnapshot(collection(fs, "shop"), snap => { extras = snap.docs.map(d => ({ id: d.id, ...d.data() })); ready("shop"); render(); }, onErr));
+let shopFirst = true, shopNew = [], shopT;
+const announce = () => {
+const names = [...new Set(shopNew.map(x => x.email === "shlomitraz5@gmail.com" ? "שלומית הוסיפה" : (x.name ? x.name + " הוסיף/ה" : "מישהו מבני הבית הוסיף/ה")))];
+shopNew = []; const msg = names.join(" ו") + " מוצרים לרשימת קניות";
+toast(msg, 6000);
+try { if ("Notification" in window && Notification.permission === "granted" && document.hidden && navigator.serviceWorker) navigator.serviceWorker.ready.then(r => r.showNotification("המזווה שלי", { body: msg, icon: "icon-192.png", tag: "shop-add" })); } catch {}
+};
+unsubs.push(onSnapshot(collection(fs, "shop"), snap => {
+extras = snap.docs.map(d => ({ id: d.id, ...d.data() })); ready("shop"); render();
+if (shopFirst){ shopFirst = false; return; }
+snap.docChanges().forEach(ch => {
+const d = ch.doc.data();
+if (ch.type === "added" && !ch.doc.metadata.hasPendingWrites && d.by && d.by.toLowerCase() !== String(user.email || "").toLowerCase()) shopNew.push({ email: d.by.toLowerCase(), name: d.byName || "" });
+});
+if (shopNew.length){ clearTimeout(shopT); shopT = setTimeout(announce, 1500); }
+}, onErr));
 });
 })();
 </script>
