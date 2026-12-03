@@ -179,6 +179,7 @@ select.sort{border:1px solid var(--line);background:var(--surface);border-radius
 <button class="btn primary" type="submit">הוספה</button>
 </form>
 <div class="filters">
+<button class="btn primary" id="store-btn" type="button">בסופר</button>
 <button class="btn" id="copy-list" type="button">העתקת הרשימה</button>
 <button class="btn ghost" id="clear-done" type="button">ניקוי פריטים שסומנו</button>
 </div>
@@ -267,6 +268,18 @@ select.sort{border:1px solid var(--line);background:var(--surface);border-radius
 <button class="btn" type="button" id="bk-json">קובץ גיבוי מלא (JSON)</button>
 <p class="hint">ה־CSV נפתח באקסל או ב־Google Sheets. קובץ ה־JSON שומר את כל הנתונים כדי שאפשר יהיה לשחזר אותם.</p>
 <div class="sheet-actions"><button class="btn ghost" type="button" id="bk-close">סגירה</button></div>
+</div>
+</div>
+<div class="overlay" id="st-overlay" hidden dir="rtl" lang="he">
+<div class="sheet" role="dialog" aria-labelledby="st-title" style="min-height:92vh;align-content:start">
+<h2 id="st-title">בסופר</h2>
+<div id="st-count" class="hint"></div>
+<div id="st-body" style="display:grid;gap:10px"></div>
+<div class="sheet-actions" style="position:sticky;bottom:0;background:var(--surface);padding-top:8px">
+<button class="btn primary" type="button" id="st-done" style="flex:1">סיימתי</button>
+<button class="btn" type="button" id="st-route">סדר המסלול</button>
+<button class="btn ghost" type="button" id="st-close">סגירה</button>
+</div>
 </div>
 </div>
 <div class="toast" id="toast" hidden role="status"></div>
@@ -807,7 +820,7 @@ console.error(err);
 let msg = String((err && (err.message || err.code)) || err || "").slice(0, 200);
 let ac = "אתחול App Check: " + (acErr ? "נכשל (" + acErr.slice(0,120) + ")" : appCheck ? "הצליח" : "לא בוצע");
 if (appCheck){ try { const t = await acMod.getToken(appCheck, false); ac += " · טוקן: " + (t && t.token ? "התקבל" : "ריק"); } catch(e2){ ac += " · טוקן נכשל: " + String((e2 && (e2.code || e2.message)) || e2).slice(0,160); } }
-msg += " | " + ac + " | גרסה 13";
+msg += " | " + ac + " | גרסה 14";
 st.replaceChildren(el("div",{class:"scan-result err"}, el("strong",{text:errText(err)}), msg ? el("small",{text:msg}) : null));
 $("#rc-start").hidden = false;
 } finally { rcBusy = false; }
@@ -939,6 +952,70 @@ else if (e && e.code === "auth/unauthorized-domain") showGate("הכתובת של
 else if (e && e.code !== "auth/popup-closed-by-user" && e.code !== "auth/cancelled-popup-request") toast("הכניסה לא הצליחה, נסו שוב");
 }
 }
+/* ---------- in-store mode ---------- */
+let stChecked = new Set(), stRouteEdit = false, wakeLock = null;
+const CATS_X = [...CATS, "עוד פריטים"];
+function getRoute(){
+let saved = []; try { saved = JSON.parse(localStorage.getItem("route") || "[]"); } catch {}
+const known = saved.filter(c => CATS_X.includes(c));
+return [...known, ...CATS_X.filter(c => !known.includes(c))];
+}
+function setRoute(r){ try { localStorage.setItem("route", JSON.stringify(r)); } catch {} }
+function stEntries(){
+const low = items.filter(needsBuying).map(it => ({ key: "i:" + it.id, name: it.name || "", cat: CATS.includes(it.category) ? it.category : "אחר", qty: buyAmount(it), unit: it.unit || "", it }));
+const ex = extras.filter(x => !x.done).map(x => ({ key: "x:" + x.id, name: x.text || "", cat: "עוד פריטים", qty: 0, unit: "", x }));
+return [...low, ...ex];
+}
+function renderStore(){
+const body = $("#st-body");
+if (stRouteEdit){
+const route = getRoute();
+$("#st-count").textContent = "סדרו את הקטגוריות לפי המסלול שלכם בסופר";
+body.replaceChildren(...route.map((c, i) => el("div",{class:"shop-row"},
+el("div",{class:"grow",style:"font-weight:700;font-size:1.1rem",text:(i+1)+". "+c}),
+el("button",{class:"btn",type:"button","aria-label":"הזזה למעלה: "+c,disabled:i===0,text:"↑",onclick:()=>{ [route[i-1],route[i]]=[route[i],route[i-1]]; setRoute(route); renderStore(); }}),
+el("button",{class:"btn",type:"button","aria-label":"הזזה למטה: "+c,disabled:i===route.length-1,text:"↓",onclick:()=>{ [route[i+1],route[i]]=[route[i],route[i+1]]; setRoute(route); renderStore(); }}))));
+$("#st-done").hidden = true; $("#st-route").textContent = "חזרה לרשימה"; return;
+}
+$("#st-done").hidden = false; $("#st-route").textContent = "סדר המסלול";
+const all = stEntries();
+const live = new Set(all.map(e => e.key)); stChecked = new Set([...stChecked].filter(k => live.has(k)));
+$("#st-count").textContent = all.length ? `נאספו ${stChecked.size} מתוך ${all.length}` : "";
+if (!all.length){ body.replaceChildren(el("div",{class:"empty",text:"אין מה לקנות כרגע."})); return; }
+const row = e => {
+const on = stChecked.has(e.key);
+return el("button",{type:"button",class:"btn"+(on?" ghost":""),"aria-pressed":on,
+style:`display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:start;min-height:58px;font-size:1.15rem;width:100%;${on?"opacity:.55;text-decoration:line-through":""}`,
+onclick:()=>{ if (on) stChecked.delete(e.key); else stChecked.add(e.key); renderStore(); }},
+el("span",{style:"font-weight:700",text:(on?"✓ ":"")+e.name}),
+el("span",{class:"hint",text:e.qty ? `${fmtQty(e.qty)} ${e.unit}`.trim() : ""}));
+};
+const parts = [];
+for (const c of getRoute()){
+const arr = all.filter(e => e.cat === c && !stChecked.has(e.key)).sort((a,b)=>a.name.localeCompare(b.name,"he"));
+if (arr.length) parts.push(el("div",{class:"group"}, el("h3",{text:c}), el("div",{style:"display:grid;gap:8px"}, arr.map(row))));
+}
+const done = all.filter(e => stChecked.has(e.key));
+if (done.length) parts.push(el("div",{class:"group"}, el("h3",{text:"נאספו"}), el("div",{style:"display:grid;gap:8px"}, done.map(row))));
+body.replaceChildren(...parts);
+}
+async function openStore(){
+stChecked = new Set(); stRouteEdit = false; $("#st-overlay").hidden = false; renderStore();
+try { if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request("screen"); } catch {}
+}
+function closeStore(){ $("#st-overlay").hidden = true; try { wakeLock && wakeLock.release(); } catch {} wakeLock = null; render(); }
+$("#store-btn").onclick = openStore;
+$("#st-close").onclick = closeStore;
+$("#st-route").onclick = () => { stRouteEdit = !stRouteEdit; renderStore(); };
+$("#st-done").onclick = async () => {
+const picked = stEntries().filter(e => stChecked.has(e.key));
+if (!picked.length){ toast("לא סומן שום דבר"); return; }
+for (const e of picked){
+if (e.it) setQty(e.it, qtyOf(e.it) + e.qty);
+else if (e.x) save("shop", e.x.id, { ...strip(e.x), done: true, updated: Date.now() }).catch(() => {});
+}
+toast(`${picked.length} מוצרים עודכנו במלאי וברשימה`, 3500); closeStore();
+};
 /* ---------- backup / export ---------- */
 function csvCell(v){ v = v == null ? "" : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g,'""') + '"' : v; }
 function buildCsv(){
