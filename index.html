@@ -772,6 +772,9 @@ $("#rc-close").onclick = () => { rcBusy = false; closeReceipt(); };
 $("#rc-overlay").addEventListener("click", e => { if (e.target.id === "rc-overlay") closeReceipt(); });
 async function onReceiptFile(e){
 const file = e.target.files && e.target.files[0]; e.target.value = ""; if (!file) return;
+return processReceiptFile(file);
+}
+async function processReceiptFile(file){
 const st = $("#rc-status");
 $("#rc-start").hidden = true; $("#rc-review").replaceChildren();
 st.replaceChildren(el("div",{class:"scan-result"}, el("div",{}, el("span",{class:"spinner","aria-hidden":"true"}), "קורא את הקבלה… זה לוקח כמה שניות")));
@@ -793,7 +796,7 @@ console.error(err);
 let msg = String((err && (err.message || err.code)) || err || "").slice(0, 200);
 let ac = "אתחול App Check: " + (acErr ? "נכשל (" + acErr.slice(0,120) + ")" : appCheck ? "הצליח" : "לא בוצע");
 if (appCheck){ try { const t = await acMod.getToken(appCheck, false); ac += " · טוקן: " + (t && t.token ? "התקבל" : "ריק"); } catch(e2){ ac += " · טוקן נכשל: " + String((e2 && (e2.code || e2.message)) || e2).slice(0,160); } }
-msg += " | " + ac + " | גרסה 8";
+msg += " | " + ac + " | גרסה 9";
 st.replaceChildren(el("div",{class:"scan-result err"}, el("strong",{text:errText(err)}), msg ? el("small",{text:msg}) : null));
 $("#rc-start").hidden = false;
 } finally { rcBusy = false; }
@@ -905,6 +908,17 @@ else if (e && e.code === "auth/unauthorized-domain") showGate("הכתובת של
 else if (e && e.code !== "auth/popup-closed-by-user" && e.code !== "auth/cancelled-popup-request") toast("הכניסה לא הצליחה, נסו שוב");
 }
 }
+async function handleShared(){
+try {
+if (!("caches" in window)) return;
+const c = await caches.open("shared-receipt"), r = await c.match("shared-file"); if (!r) return;
+const blob = await r.blob(); await c.delete("shared-file");
+history.replaceState(null, "", location.pathname);
+const file = new File([blob], decodeURIComponent(r.headers.get("X-Name") || "receipt"), { type: r.headers.get("Content-Type") || blob.type });
+openReceipt(); toast("הקבלה התקבלה"); processReceiptFile(file);
+} catch(e){ console.error("share", e); }
+}
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(e => console.error("sw", e));
 loginBtn.onclick = login;
 switchBtn.onclick = async () => { await signOut(auth); login(); };
 $("#logout-btn").onclick = () => signOut(auth);
@@ -918,7 +932,7 @@ mode = "loading"; showApp();
 const seen = { items:false, shop:false };
 const denied = () => { unsubs.forEach(u => u()); unsubs = []; showGate(`לחשבון ${user.email} אין גישה למזווה הזה. בקשו ממי שהקים אותו להוסיף את הכתובת.`, { sw: true }); };
 const onErr = e => { if (e && e.code === "permission-denied") denied(); else { mode = "db"; render(); toast("בעיה בטעינת הנתונים"); } };
-const ready = k => { seen[k] = true; if (seen.items && seen.shop) mode = "db"; };
+const ready = k => { seen[k] = true; if (seen.items && seen.shop){ const first = mode !== "db"; mode = "db"; if (first) setTimeout(handleShared, 300); } };
 unsubs.push(onSnapshot(collection(fs, "items"), snap => { items = snap.docs.map(d => ({ id: d.id, ...d.data() })); ready("items"); render(); }, onErr));
 unsubs.push(onSnapshot(collection(fs, "shop"), snap => { extras = snap.docs.map(d => ({ id: d.id, ...d.data() })); ready("shop"); render(); }, onErr));
 });
