@@ -272,7 +272,6 @@ select.sort{border:1px solid var(--line);background:var(--surface);border-radius
 <div class="sheet" role="dialog" aria-labelledby="ex-title">
 <h2 id="ex-title">השלמת תוקף</h2>
 <div id="ex-body"></div>
-<input id="ex-cam" type="file" accept="image/*" capture="environment" hidden>
 <div class="sheet-actions"><button class="btn ghost" type="button" id="ex-close">סגירה</button></div>
 </div>
 </div>
@@ -764,48 +763,46 @@ rc = null; $("#rc-review").replaceChildren(); $("#rc-status").replaceChildren();
 $("#rc-start").hidden = false; $("#rc-apply").hidden = true; $("#rc-apply").disabled = false;
 $("#rc-overlay").hidden = false;
 }
-/* ---------- complete missing expiry dates ---------- */
-let exIdx = 0, exQueue = [], exBusy = false;
-const expPrompt = () => `בתמונה אריזה של מוצר מזון. מצא את תאריך התפוגה או "מומלץ לצרוך לפני" המודפס עליה.
-החזר JSON בלבד: {"date": "YYYY-MM-DD"|null}.
-כללים: תאריך בפורמט ישראלי הוא יום/חודש/שנה. אם מופיע רק חודש ושנה, החזר את היום האחרון בחודש. אם יש כמה תאריכים (ייצור ותפוגה), החזר את המאוחר. אם לא ברור או לא נראה תאריך, החזר null. אל תנחש.`;
-function openExp(){ exQueue = missingExp().sort((a,b)=>(a.location||"").localeCompare(b.location||"","he")||(a.name||"").localeCompare(b.name||"","he")).map(i=>i.id); exIdx = 0; $("#ex-overlay").hidden = false; renderExp(); }
-function closeExp(){ if (exBusy) return; $("#ex-overlay").hidden = true; render(); }
-function nextExp(){ exIdx++; renderExp(); }
-async function setExp(it, patch){ try { await save("items", it.id, { ...strip(it), qty: qtyOf(it), ...patch, updated: Date.now() }); } catch {} }
-function renderExp(msg, errMsg){
-const body = $("#ex-body");
-const it = items.find(x => x.id === exQueue[exIdx]);
-if (!it){ body.replaceChildren(el("div",{class:"scan-result"}, el("strong",{text:"סיימנו. אין עוד מוצרים בלי תוקף."}))); return; }
-const total = exQueue.length;
-const dateIn = el("input",{type:"date",id:"ex-date","aria-label":"תאריך תפוגה"});
-body.replaceChildren(
-el("div",{class:"hint",text:`מוצר ${exIdx+1} מתוך ${total}`}),
-el("div",{style:"font-weight:700;font-size:1.25rem",text:it.name}),
-el("div",{class:"meta",text:[it.location,it.category].filter(Boolean).join(" · ")}),
-errMsg ? el("div",{class:"notice",text:errMsg}) : null,
-exBusy ? el("div",{class:"scan-result"}, el("span",{class:"spinner","aria-hidden":"true"}), " קורא את התאריך…") : el("div",{style:"display:grid;gap:10px"},
-el("label",{class:"btn primary",for:"ex-cam",text:"צילום התאריך על האריזה"}),
-el("div",{class:"filters"}, dateIn, el("button",{class:"btn",type:"button",text:"שמירת תאריך",onclick:async()=>{ if(!dateIn.value){ toast("בחרו תאריך"); return; } await setExp(it,{expiry:dateIn.value,noexp:false}); nextExp(); }})),
-el("div",{class:"filters"},
-el("button",{class:"btn ghost",type:"button",text:"אין תוקף חשוב",onclick:async()=>{ await setExp(it,{noexp:true}); nextExp(); }}),
-el("button",{class:"btn ghost",type:"button",text:"דילוג",onclick:nextExp}))));
+/* ---------- complete missing expiry dates (one list, typed digits) ---------- */
+function parseExp(txt){
+const d = String(txt || "").replace(/\D/g, "");
+let dd, mm, yy;
+if (d.length === 4){ mm = +d.slice(0,2); yy = +d.slice(2); dd = 0; }
+else if (d.length === 6){ dd = +d.slice(0,2); mm = +d.slice(2,4); yy = +d.slice(4); }
+else if (d.length === 8){ dd = +d.slice(0,2); mm = +d.slice(2,4); yy = +d.slice(4); }
+else return null;
+if (yy < 100) yy += 2000;
+if (mm < 1 || mm > 12 || yy < 2020 || yy > 2100) return null;
+const last = new Date(yy, mm, 0).getDate();
+if (dd === 0) dd = last;
+if (dd < 1 || dd > last) return null;
+return yy + "-" + String(mm).padStart(2,"0") + "-" + String(dd).padStart(2,"0");
 }
-$("#ex-cam").addEventListener("change", async e => {
-const file = e.target.files && e.target.files[0]; e.target.value = ""; if (!file) return;
-const it = items.find(x => x.id === exQueue[exIdx]); if (!it) return;
-exBusy = true; renderExp();
-try {
-const { img, url } = await loadImage(file); const c = toCanvas(img, 1600, false); URL.revokeObjectURL(url);
-const part = { inlineData: { data: c.toDataURL("image/jpeg", 0.85).split(",")[1], mimeType: "image/jpeg" } };
-const res = await readReceipt(part, expPrompt());
-exBusy = false;
-const d = res && /^\d{4}-\d{2}-\d{2}$/.test(res.date || "") ? res.date : "";
-if (!d){ renderExp("", "לא הצלחתי לקרוא תאריך. נסו לצלם מקרוב וחד יותר, או בחרו ידנית."); return; }
-await setExp(it, { expiry: d, noexp: false });
-toast(`${it.name}: תוקף ${fmtDate(d)}`); nextExp();
-} catch(err){ exBusy = false; renderExp("", errText(err)); }
+function openExp(){ $("#ex-overlay").hidden = false; renderExp(); }
+function closeExp(){ $("#ex-overlay").hidden = true; render(); }
+async function setExp(it, patch){ try { await save("items", it.id, { ...strip(it), qty: qtyOf(it), ...patch, updated: Date.now() }); return true; } catch { return false; } }
+function renderExp(){
+const body = $("#ex-body");
+const list = missingExp().sort((a,b)=>(a.location||"").localeCompare(b.location||"","he")||(a.name||"").localeCompare(b.name||"","he"));
+if (!list.length){ body.replaceChildren(el("div",{class:"scan-result"}, el("strong",{text:"סיימנו. אין עוד מוצרים בלי תוקף."}))); return; }
+const left = el("div",{class:"hint",text:`${list.length} מוצרים בלי תוקף`});
+const rows = list.map(it => {
+const inp = el("input",{type:"text",inputmode:"numeric",autocomplete:"off",dir:"ltr",placeholder:"ddmmyy","aria-label":"תאריך תפוגה של "+(it.name||""),style:"width:100%;min-width:0"});
+const prev = el("span",{class:"hint",style:"min-width:70px",text:""});
+const save1 = el("button",{class:"btn primary",type:"button",disabled:true,text:"שמירה"});
+const row = el("div",{class:"rc-row"},
+el("div",{class:"rc-top"}, el("b",{text:it.name}), el("span",{class:"hint",text:it.location||""})),
+el("div",{style:"display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center"}, inp, prev),
+el("div",{class:"filters"}, save1, el("button",{class:"btn ghost",type:"button",text:"אין תוקף חשוב",onclick:async()=>{ if (await setExp(it,{noexp:true})){ row.remove(); upd(); } }})));
+const upd = () => { const n = body.querySelectorAll(".rc-row").length; left.textContent = n ? `${n} מוצרים בלי תוקף` : "סיימנו. אין עוד מוצרים בלי תוקף."; };
+const commit = async () => { const d = parseExp(inp.value); if (!d) return; save1.disabled = true; if (await setExp(it,{expiry:d,noexp:false})){ row.remove(); upd(); toast(`${it.name}: ${fmtDate(d)}`, 1200); } else save1.disabled = false; };
+inp.addEventListener("input", () => { const d = parseExp(inp.value); prev.textContent = d ? fmtDate(d) : ""; save1.disabled = !d; });
+inp.addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); commit(); } });
+save1.onclick = commit;
+return row;
 });
+body.replaceChildren(left, el("p",{class:"hint",text:"כתבו רק ספרות: 150327 הוא 15.03.27, ו־0327 הוא סוף מרץ 2027."}), ...rows);
+}
 $("#ex-close").onclick = closeExp;
 $("#ex-overlay").addEventListener("click", e => { if (e.target.id === "ex-overlay") closeExp(); });
 function closeReceipt(){ if (rcBusy) return; $("#rc-overlay").hidden = true; rc = null; }
@@ -838,7 +835,7 @@ console.error(err);
 let msg = String((err && (err.message || err.code)) || err || "").slice(0, 200);
 let ac = "אתחול App Check: " + (acErr ? "נכשל (" + acErr.slice(0,120) + ")" : appCheck ? "הצליח" : "לא בוצע");
 if (appCheck){ try { const t = await acMod.getToken(appCheck, false); ac += " · טוקן: " + (t && t.token ? "התקבל" : "ריק"); } catch(e2){ ac += " · טוקן נכשל: " + String((e2 && (e2.code || e2.message)) || e2).slice(0,160); } }
-msg += " | " + ac + " | גרסה 15";
+msg += " | " + ac + " | גרסה 16";
 st.replaceChildren(el("div",{class:"scan-result err"}, el("strong",{text:errText(err)}), msg ? el("small",{text:msg}) : null));
 $("#rc-start").hidden = false;
 } finally { rcBusy = false; }
