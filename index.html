@@ -13,9 +13,12 @@
 <style>
 /* Layout: one narrow working column — summary strip, tabs, filter bar, list of shelf rows; edit sheet slides up from the bottom */
 :root{
---bg:#f1f4ee; --surface:#ffffff; --surface-2:#e8ede4; --ink:#1d2820; --muted:#5b6a5f; --line:#d9e0d4;
---accent:#2e6a4e; --accent-ink:#ffffff; --accent-soft:#dcebe2;
---warn:#9a6212; --warn-bg:#f8ecd3; --bad:#a83a2a; --bad-bg:#f7e0db;
+--bg:#eef7ee; --surface:#ffffff; --surface-2:#dbeedd; --ink:#13261b; --muted:#4d6455; --line:#cfe3d3;
+--accent:#1f7a4d; --accent-ink:#ffffff; --accent-soft:#dbeedd;
+--warn:#8a4b00; --warn-bg:#ffecc9; --bad:#a4261a; --bad-bg:#fde3e0;
+--soon-bg:#fde4e1; --soon-ring:#d9483b; --exp-bg:#f8c4be; --exp-ring:#a82a1d; --soon-pill:#c63a2d; --exp-pill:#8f1d12;
+--t1:#dbeedd; --t1i:#14562f; --t2:#fde3e0; --t2i:#a4261a; --t3:#fde4e1; --t3i:#a4261a; --t4:#dce8fb; --t4i:#1c4a8f;
+--dot-bg:90%; --dot-fg:28%;
 --display:"Secular One","Assistant",system-ui,sans-serif;
 --body:"Assistant",system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
 --r:12px;
@@ -23,11 +26,17 @@
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
 --bg:#121814; --surface:#1a221d; --surface-2:#222c25; --ink:#e4ebe5; --muted:#98a69c; --line:#2c3730;
 --accent:#72c197; --accent-ink:#0e1912; --accent-soft:#1f3529;
---warn:#e6b85e; --warn-bg:#382d17; --bad:#f08b78; --bad-bg:#3b211b; color-scheme:dark}}
+--warn:#e6b85e; --warn-bg:#382d17; --bad:#f08b78; --bad-bg:#3b211b;
+--soon-bg:#3d2020; --soon-ring:#e0685a; --exp-bg:#512222; --exp-ring:#f08b78; --soon-pill:#c63a2d; --exp-pill:#8f1d12;
+--t1:#1f3529; --t1i:#8ee6cf; --t2:#3b211b; --t2i:#f08b78; --t3:#3d2020; --t3i:#ffb4ab; --t4:#1d2c47; --t4i:#9fc3ff;
+--dot-bg:24%; --dot-fg:82%; color-scheme:dark}}
 :root[data-theme="dark"]{
 --bg:#121814; --surface:#1a221d; --surface-2:#222c25; --ink:#e4ebe5; --muted:#98a69c; --line:#2c3730;
 --accent:#72c197; --accent-ink:#0e1912; --accent-soft:#1f3529;
---warn:#e6b85e; --warn-bg:#382d17; --bad:#f08b78; --bad-bg:#3b211b; color-scheme:dark}
+--warn:#e6b85e; --warn-bg:#382d17; --bad:#f08b78; --bad-bg:#3b211b;
+--soon-bg:#3d2020; --soon-ring:#e0685a; --exp-bg:#512222; --exp-ring:#f08b78; --soon-pill:#c63a2d; --exp-pill:#8f1d12;
+--t1:#1f3529; --t1i:#8ee6cf; --t2:#3b211b; --t2i:#f08b78; --t3:#3d2020; --t3i:#ffb4ab; --t4:#1d2c47; --t4i:#9fc3ff;
+--dot-bg:24%; --dot-fg:82%; color-scheme:dark}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);background:var(--bg)}
@@ -37,7 +46,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font
 h1,h2{font-family:var(--display);font-weight:400;margin:0;text-wrap:balance}
 h1{font-size:2rem;line-height:1.1}
 h2{font-size:1.15rem}
-.top{display:flex;align-items:end;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:var(--accent);color:var(--accent-ink);padding:14px 16px;border-radius:18px}
+.top .sub{color:inherit;opacity:.9}.top .account{color:inherit}.top .btn.ghost{color:var(--accent-ink);border-color:rgb(255 255 255 / .4)}
 .sub{color:var(--muted);margin:2px 0 0}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer}
@@ -48,10 +58,11 @@ button{cursor:pointer}
 .btn.danger{color:var(--bad);border-color:var(--bad)}
 .btn.danger.armed{background:var(--bad);color:var(--surface)}
 .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-.stat{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;text-align:start;display:grid;gap:0}
+.stat{background:var(--t1);color:var(--t1i);border:2px solid transparent;border-radius:16px;padding:10px 12px;text-align:start;display:grid;gap:0}
+.stat:nth-child(2){background:var(--t2);color:var(--t2i)}.stat:nth-child(3){background:var(--t3);color:var(--t3i)}.stat:nth-child(4){background:var(--t4);color:var(--t4i)}
+.stat:nth-child(2).bad{box-shadow:0 0 0 2px var(--exp-ring)}.stat:nth-child(3).warn{box-shadow:0 0 0 2px var(--soon-ring)}
 .stat b{font-family:var(--display);font-weight:400;font-size:1.6rem;line-height:1.2;font-variant-numeric:tabular-nums}
-.stat span{color:var(--muted);font-size:.85rem}
-.stat.bad b{color:var(--bad)} .stat.warn b{color:var(--warn)}
+.stat span{color:inherit;font-size:.85rem;font-weight:600}
 .stat[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 @media (max-width:480px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .tabs{display:flex;gap:4px;background:var(--surface-2);padding:4px;border-radius:999px;width:fit-content}
@@ -62,23 +73,28 @@ button{cursor:pointer}
 .search{flex:1 1 200px;min-width:0;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:8px 16px}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
 .chip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:5px 12px;font-size:.92rem}
-.chip[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 select.sort{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 12px}
 .notice{background:var(--accent-soft);border-radius:var(--r);padding:10px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:.95rem}
 .shelf{display:grid;gap:14px}
 .group h3{margin:0 0 6px;font-size:.8rem;letter-spacing:.06em;color:var(--muted);font-weight:700}
 .list{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
-.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 14px;border-top:1px solid var(--line)}
+.row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 14px;border-top:1px solid var(--line)}
+.dot{width:44px;height:44px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:1.1rem;background:hsl(var(--h,220) 70% var(--dot-bg));color:hsl(var(--h,220) 60% var(--dot-fg))}
 .row:first-child{border-top:0}
-.row.bad{box-shadow:inset -4px 0 0 var(--bad)} .row.warn{box-shadow:inset -4px 0 0 var(--warn)}
+.row.warn{background:var(--warn-bg)}
+.row.bad{background:var(--bad-bg);box-shadow:inset 0 0 0 2px var(--bad)}
+.row.soon{background:var(--soon-bg);box-shadow:inset 0 0 0 2px var(--soon-ring)}
+.row.exp{background:var(--exp-bg);box-shadow:inset 0 0 0 2px var(--exp-ring)}
 .name{border:0;background:none;padding:0;text-align:start;font-weight:700;font-size:1.05rem;min-width:0}
 .name:hover{text-decoration:underline}
 .meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center;color:var(--muted);font-size:.86rem;margin-top:2px}
 .pill{border-radius:999px;padding:1px 9px;font-weight:600;font-size:.8rem;white-space:nowrap}
 .pill.bad{background:var(--bad-bg);color:var(--bad)} .pill.warn{background:var(--warn-bg);color:var(--warn)}
+.pill.soon{background:var(--soon-pill);color:#fff}.pill.exp{background:var(--exp-pill);color:#fff}
 .pill.ok{background:var(--surface-2);color:var(--muted)} .pill.sample{border:1px dashed var(--muted);color:var(--muted)}
 .stepper{display:flex;align-items:center;gap:2px;background:var(--surface-2);border-radius:999px;padding:3px}
-.stepper button{width:32px;height:32px;border-radius:50%;border:0;background:var(--surface);font-size:1.15rem;font-weight:700;line-height:1}
+.stepper button{width:40px;height:40px;border-radius:50%;border:0;background:var(--surface);font-size:1.15rem;font-weight:700;line-height:1}
 .stepper output{min-width:54px;text-align:center;font-variant-numeric:tabular-nums;font-weight:700;font-size:.95rem}
 .stepper output small{font-weight:400;color:var(--muted);margin-inline-start:2px}
 .empty{padding:28px 16px;text-align:center;color:var(--muted)}
@@ -309,6 +325,7 @@ catch { fs = initializeFirestore(fbApp, {}); }
 (() => {
 const LOCS = ["מזווה","מקרר","מקפיא"];
 const CATS = ["יבשים","שימורים","מוצרי חלב","ביצים","ירקות ופירות","בשר ודגים","לחם ומאפים","תבלינים ורטבים","שמנים","חטיפים","משקאות","ניקיון","אחר"];
+const CAT_HUE = {"יבשים":38,"שימורים":12,"מוצרי חלב":215,"ביצים":48,"ירקות ופירות":140,"בשר ודגים":0,"לחם ומאפים":28,"תבלינים ורטבים":20,"שמנים":275,"חטיפים":330,"משקאות":190,"ניקיון":175,"אחר":220};
 const UNITS = ["יח׳","אריזה","ק״ג","גרם","ליטר","מ״ל","בקבוק","קופסה"];
 const SOON = 3; // days
 let mode = "loading", db = null;
@@ -445,8 +462,8 @@ const rows = it => {
 const s = status(it), qn = qtyOf(it);
 const pills = [];
 if (s.dl !== null){
-if (s.expired) pills.push(el("span",{class:"pill bad",text: s.dl===-1 ? "פג אתמול" : `פג לפני ${-s.dl} ימים`}));
-else if (s.soon) pills.push(el("span",{class:"pill warn",text: s.dl===0 ? "פג היום" : s.dl===1 ? "פג מחר" : `עוד ${s.dl} ימים`}));
+if (s.expired) pills.push(el("span",{class:"pill exp",text: s.dl===-1 ? "פג אתמול" : `פג לפני ${-s.dl} ימים`}));
+else if (s.soon) pills.push(el("span",{class:"pill soon",text: s.dl===0 ? "פג היום" : s.dl===1 ? "פג מחר" : `עוד ${s.dl} ימים`}));
 else pills.push(el("span",{class:"pill ok",text:"תוקף "+fmtDate(it.expiry)}));
 }
 else if (!it.expiry && !it.noexp && !it.sample && qn > 0) pills.push(el("span",{class:"pill sample",text:"תוקף לא ידוע"}));
@@ -454,7 +471,8 @@ if (s.out) pills.push(el("span",{class:"pill bad",text:"נגמר"}));
 else if (s.low) pills.push(el("span",{class:"pill warn",text:"מלאי נמוך"}));
 if (it.sample) pills.push(el("span",{class:"pill sample",text:"דוגמה"}));
 const step = minOf(it) >= 1 || Number.isInteger(qn) ? 1 : 0.5;
-return el("div",{class:"row "+(s.expired||s.out?"bad":(s.soon||s.low)?"warn":"")},
+return el("div",{class:"row "+(s.expired?"exp":s.out?"bad":s.soon?"soon":s.low?"warn":"")},
+el("div",{class:"dot","aria-hidden":"true",style:`--h:${CAT_HUE[it.category] ?? 220}`,text:(it.name||"?").trim().charAt(0)}),
 el("div",{style:"min-width:0"},
 el("button",{class:"name",type:"button",onclick:()=>openSheet(it),text:it.name||"ללא שם"}),
 el("div",{class:"meta"}, el("span",{text:[it.location,it.category].filter(Boolean).join(" · ")}), pills),
@@ -820,7 +838,7 @@ console.error(err);
 let msg = String((err && (err.message || err.code)) || err || "").slice(0, 200);
 let ac = "אתחול App Check: " + (acErr ? "נכשל (" + acErr.slice(0,120) + ")" : appCheck ? "הצליח" : "לא בוצע");
 if (appCheck){ try { const t = await acMod.getToken(appCheck, false); ac += " · טוקן: " + (t && t.token ? "התקבל" : "ריק"); } catch(e2){ ac += " · טוקן נכשל: " + String((e2 && (e2.code || e2.message)) || e2).slice(0,160); } }
-msg += " | " + ac + " | גרסה 14";
+msg += " | " + ac + " | גרסה 15";
 st.replaceChildren(el("div",{class:"scan-result err"}, el("strong",{text:errText(err)}), msg ? el("small",{text:msg}) : null));
 $("#rc-start").hidden = false;
 } finally { rcBusy = false; }
