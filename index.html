@@ -63,6 +63,11 @@ button{cursor:pointer}
 .stat:nth-child(2).bad{box-shadow:0 0 0 2px var(--exp-ring)}.stat:nth-child(3).warn{box-shadow:0 0 0 2px var(--soon-ring)}
 .stat b{font-family:var(--display);font-weight:400;font-size:1.6rem;line-height:1.2;font-variant-numeric:tabular-nums}
 .stat span{color:inherit;font-size:.85rem;font-weight:600}
+body[data-tab="rcpt"]{--bg:#eaf6fc;--surface-2:#d3ebf7;--line:#c3e1f1}
+#view-rcpt{--accent:#0e6e9c;--accent-ink:#fff;--t1:#c9e8f8;--t1i:#0b4a6b;--muted:#3d5f75;--ink:#10283a}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) body[data-tab="rcpt"]{--bg:#0f1c26;--surface-2:#1b3342;--line:#27424f}
+:root:not([data-theme="light"]) #view-rcpt{--accent:#5eb8e8;--accent-ink:#06202e;--t1:#16344a;--t1i:#9fd3f2;--muted:#9db8c5;--ink:#e4ebe5}}
+.rsum{background:var(--t1);color:var(--t1i);border-radius:16px;padding:14px 16px;display:grid;gap:2px}.rsum b{font-family:var(--display);font-weight:400;font-size:1.9rem;line-height:1.2}.rsum span{font-weight:600;font-size:.9rem}
 .stat[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 @media (max-width:480px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .tabs{display:flex;gap:4px;background:var(--surface-2);padding:4px;border-radius:999px;width:fit-content}
@@ -173,6 +178,7 @@ select.sort{border:1px solid var(--line);background:var(--surface);border-radius
 <section id="view-stock" class="shelf">
 <div class="filters">
 <input class="search" id="q" type="search" placeholder="חיפוש מוצר…" aria-label="חיפוש מוצר">
+<button class="btn" id="cook-btn" type="button">מה לבשל?</button>
 <select class="sort" id="sort" aria-label="מיון">
 <option value="urgent">לפי דחיפות</option>
 <option value="expiry">לפי תאריך תפוגה</option>
@@ -326,6 +332,13 @@ select.sort{border:1px solid var(--line);background:var(--surface);border-radius
 <button class="btn ghost" type="button" id="sh-cancel">ביטול</button>
 </div>
 </div>
+<div class="overlay" id="ck-overlay" hidden dir="rtl" lang="he">
+<div class="sheet" role="dialog" aria-labelledby="ck-title">
+<h2 id="ck-title">מה לבשל?</h2>
+<div id="ck-body" style="display:grid;gap:12px"></div>
+<div class="sheet-actions"><button class="btn ghost" type="button" id="ck-close">סגירה</button></div>
+</div>
+</div>
 <div class="toast" id="toast" hidden role="status"></div>
 <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
 <script>
@@ -399,11 +412,20 @@ low: q > 0 && mn > 0 && q < mn,
 const needsBuying = it => { const s=status(it); return s.out || s.low; };
 function fmtQty(n){ return Number.isInteger(n) ? String(n) : n.toFixed(1).replace(/\.0$/,""); }
 /* ---------- storage: Firestore (works offline, syncs when back online) ---------- */
+const DEMO = new URLSearchParams(location.search).has("demo");
+function demoPut(coll, id, data){
+const arr = coll === "items" ? items : coll === "shop" ? extras : receipts;
+const row = { id, ...data }, i = arr.findIndex(x => x.id === id);
+if (i >= 0) arr[i] = row; else arr.push(row);
+render();
+}
+const putDoc = (coll, id, data) => DEMO ? (demoPut(coll, id, data), Promise.resolve()) : setDoc(doc(fs, coll, id), data);
 async function save(coll, id, data){
-try { await setDoc(doc(fs, coll, id), data); }
+try { await putDoc(coll, id, data); }
 catch(e){ toast(e && e.code === "permission-denied" ? "אין לחשבון הזה הרשאה לשנות את המזווה" : "השמירה נכשלה, נסו שוב"); throw e; }
 }
 async function removeDoc(coll, id){
+if (DEMO){ const arr = coll === "items" ? items : coll === "shop" ? extras : receipts; const i = arr.findIndex(x => x.id === id); if (i >= 0) arr.splice(i, 1); render(); return; }
 try { await deleteDoc(doc(fs, coll, id)); } catch(e){ toast("המחיקה נכשלה, נסו שוב"); }
 }
 const newId = () => "i" + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
@@ -422,6 +444,7 @@ render();
 }
 /* ---------- render ---------- */
 function render(){
+document.body.dataset.tab = ui.tab;
 renderStats(); renderNotice();
 $("#tab-stock").setAttribute("aria-selected", ui.tab === "stock");
 const shopCount = items.filter(needsBuying).length + extras.filter(x => !x.done).length;
@@ -771,13 +794,14 @@ if (i < 0 || j < i) throw { code: "bad-json" };
 return JSON.parse(t.slice(i, j + 1));
 }
 async function readReceipt(part, promptText){
+if (DEMO) throw { code: "demo" };
 const models = await getModels();
 let last;
 const retryable = m => /not.?found|404|500|502|503|504|internal|unavailable|overload|high demand|demand|429|quota|exhaust|deadline|timeout/i.test(m);
 const prompt = promptText || receiptPrompt();
 for (let round = 0; round < 3; round++){
 for (const model of models){
-try { const r = await model.generateContent([prompt, part]); return parseJSON(r.response.text()); }
+try { const r = await model.generateContent(part ? [prompt, part] : [prompt]); return parseJSON(r.response.text()); }
 catch(e){ last = e; const m = String((e && (e.message || e.code)) || e); if (!retryable(m)) throw e; }
 }
 await new Promise(r => setTimeout(r, 2500 * (round + 1)));
@@ -786,6 +810,7 @@ throw last;
 }
 function errText(e){
 const m = String((e && (e.message || e.code)) || e || "");
+if (e && e.code === "demo") return "קריאת קבלות לא זמינה במצב ההדגמה. אפשר להוסיף קבלה ידנית.";
 if (e && e.code === "too-big") return "הקובץ גדול מדי. נסו צילום מסך של הקבלה.";
 if (e && e.code === "bad-json") return "לא הצלחנו להבין את התשובה. נסו שוב, או צלמו את הקבלה מקרוב יותר.";
 if (/app.?check/i.test(m)) return "Firebase חוסם את הבקשה בגלל App Check. צריך לבטל את האכיפה של App Check עבור AI Logic.";
@@ -794,6 +819,12 @@ if (/429|quota|exhaust/i.test(m)) return "הגעתם למכסה החינמית �
 if (/403|permission|not been used|disabled|not enabled|api key|failed to fetch dynamically|importing a module/i.test(m)) return "קריאת קבלות עוד לא הופעלה בפרויקט Firebase (AI Logic). צריך להפעיל אותה בקונסול.";
 if (!navigator.onLine) return "אין חיבור לאינטרנט. קריאת קבלה צריכה חיבור.";
 return "קריאת הקבלה נכשלה. נסו שוב.";
+}
+function strongMatch(l){
+if (l.barcode){ const b = cleanCode(l.barcode); const it = items.find(x => x.barcode && x.barcode === b); if (it) return it.id; }
+const n = norm(l.receipt_name);
+const al = items.find(x => (x.aliases || []).some(a => norm(a) === n)); if (al) return al.id;
+const same = items.find(x => norm(x.name) === norm(l.clean_name)); return same ? same.id : null;
 }
 function matchFor(l){
 if (l.barcode){ const b = cleanCode(l.barcode); const it = items.find(x => x.barcode && x.barcode === b); if (it) return it.id; }
@@ -872,7 +903,7 @@ qty: Math.max(0, Math.round((Number(l.qty) || 1) * 100) / 100), unit: String(l.u
 barcode: l.barcode ? cleanCode(l.barcode) : "", category: String(l.category || ""), location: String(l.location || ""),
 match_id: l.match_id ? String(l.match_id) : null,
 price: Number(l.price) > 0 && Number(l.price) < 100000 ? Math.round(Number(l.price) * 100) / 100 : 0 }));
-lines.forEach(l => { l.choice = matchFor(l); l.newName = l.clean_name; });
+lines.forEach(l => { l.choice = matchFor(l); l.newName = l.clean_name; l.auto = strongMatch(l) === l.choice && l.choice !== "new"; });
 if (!lines.length){ st.replaceChildren(el("div",{class:"scan-result"}, el("strong",{text:"לא נמצאו מוצרים בקבלה."}), el("span",{class:"hint",text:"ודאו שכל הקבלה נכנסה לתמונה ושהיא חדה, ונסו שוב."}))); $("#rc-start").hidden = false; return; }
 rc = { total: Number(res.total) > 0 && Number(res.total) < 1e6 ? Math.round(Number(res.total) * 100) / 100 : 0, store: res.store ? String(res.store).slice(0, 40) : "", date: /^\d{4}-\d{2}-\d{2}$/.test(res.date || "") ? res.date : "", lines };
 st.replaceChildren(); renderReceipt();
@@ -881,7 +912,7 @@ console.error(err);
 let msg = String((err && (err.message || err.code)) || err || "").slice(0, 200);
 let ac = "אתחול App Check: " + (acErr ? "נכשל (" + acErr.slice(0,120) + ")" : appCheck ? "הצליח" : "לא בוצע");
 if (appCheck){ try { const t = await acMod.getToken(appCheck, false); ac += " · טוקן: " + (t && t.token ? "התקבל" : "ריק"); } catch(e2){ ac += " · טוקן נכשל: " + String((e2 && (e2.code || e2.message)) || e2).slice(0,160); } }
-msg += " | " + ac + " | גרסה 18";
+msg += " | " + ac + " | גרסה 22";
 st.replaceChildren(el("div",{class:"scan-result err"}, el("strong",{text:errText(err)}), msg ? el("small",{text:msg}) : null));
 $("#rc-start").hidden = false;
 } finally { rcBusy = false; }
@@ -894,8 +925,14 @@ const sorted = [...items].sort((a,b)=>(a.name||"").localeCompare(b.name||"","he"
 const known = rc.lines.filter(l => l.choice !== "new" && l.choice !== "skip").length;
 const head = el("div",{class:"rc-summary"},
 rc.store ? el("span",{text:rc.store}) : null, rc.date ? el("span",{text:fmtDate(rc.date)}) : null,
-el("span",{text:`${rc.lines.length} שורות · ${known} זוהו במזווה`}));
-const rows = rc.lines.map((l, i) => {
+el("span",{text:`${rc.lines.length} שורות · ${rc.lines.filter(l => l.auto && !l.edit && l.choice !== "skip").length} אושרו אוטומטית`}));
+const built = rc.lines.map((l, i) => {
+if (l.auto && !l.edit && l.choice !== "skip"){
+const it = items.find(x => x.id === l.choice);
+return { auto: true, node: el("div",{class:"rc-row"},
+el("div",{class:"rc-top"}, el("b",{text:it ? it.name : l.clean_name}), el("span",{class:"hint",text:`+${fmtQty(Number(l.qty) || 0)} ${it ? it.unit || "" : ""}`.trim()})),
+el("div",{class:"filters"}, el("span",{class:"hint",text:"זוהה אוטומטית"}), el("button",{class:"btn ghost",type:"button",text:"שינוי",onclick:()=>{ l.edit = true; renderReceipt(); }}))) };
+}
 const sel = el("select",{id:"rc-sel-"+i,"aria-label":"לאן לשייך את "+l.receipt_name},
 el("option",{value:"new",text:"+ מוצר חדש"}),
 el("option",{value:"skip",text:"לא להוסיף למלאי"}),
@@ -906,10 +943,12 @@ const qty = el("input",{id:"rc-qty-"+i,type:"number",min:"0",step:"0.1",inputmod
 qty.addEventListener("input", () => { l.qty = qty.value; });
 const nn = l.choice === "new" ? el("input",{id:"rc-name-"+i,class:"rc-new",value:l.newName,maxlength:"60","aria-label":"שם המוצר החדש"}) : null;
 if (nn) nn.addEventListener("input", () => { l.newName = nn.value; });
-return el("div",{class:"rc-row"+(l.choice==="skip"?" skip":"")},
+return { auto: false, node: el("div",{class:"rc-row"+(l.choice==="skip"?" skip":"")},
 el("div",{class:"rc-top"}, el("b",{text:l.receipt_name}), el("span",{class:"hint",text:[l.price ? "₪"+l.price : "", l.unit||""].filter(Boolean).join(" · ")})),
-el("div",{class:"rc-ctl"}, sel, qty), nn);
+el("div",{class:"rc-ctl"}, sel, qty), nn) };
 });
+const review = built.filter(b => !b.auto), autoRows = built.filter(b => b.auto);
+const rows = [review.length && autoRows.length ? el("h3",{style:"margin:6px 0;font-size:.9rem",text:`לבדיקה (${review.length})`}) : null, ...review.map(b => b.node), autoRows.length ? el("h3",{style:"margin:10px 0 6px;font-size:.9rem",text:`אושרו אוטומטית (${autoRows.length})`}) : null, ...autoRows.map(b => b.node)].filter(Boolean);
 $("#rc-review").replaceChildren(head, el("div",{}, rows));
 $("#rc-apply").hidden = false;
 }
@@ -943,7 +982,7 @@ barcode: l.barcode || "", aliases: [norm(l.receipt_name)].filter(Boolean), price
 save("items", newId(), data).catch(() => {}); cr++;
 }
 try {
-if ((up || cr) && rc.total > 0) setDoc(doc(fs, "receipts", newId()), { store: rs, date: rd, total: rc.total, category: "מזון וסופר", note: "", img: "", source: "stock", created: Date.now(), by: auth.currentUser?.email || "" }).catch(() => {});
+if ((up || cr) && rc.total > 0) putDoc("receipts", newId(), { store: rs, date: rd, total: rc.total, category: "מזון וסופר", note: "", img: "", source: "stock", created: Date.now(), by: auth.currentUser?.email || "" }).catch(() => {});
 } catch {}
 let crossed = 0;
 try {
@@ -1091,6 +1130,65 @@ else if (e.x) save("shop", e.x.id, { ...strip(e.x), done: true, updated: Date.no
 }
 toast(`${picked.length} מוצרים עודכנו במלאי וברשימה`, 3500); closeStore();
 };
+/* ---------- cooking ideas ---------- */
+let ckBusy = false, ckPref = "";
+function cookInputs(){
+const inStock = items.filter(it => qtyOf(it) > 0);
+const dl = it => daysLeft(it.expiry);
+const soon = inStock.filter(it => it.expiry && dl(it) !== null && dl(it) >= 0 && dl(it) <= 7).sort((a,b) => dl(a) - dl(b));
+const fresh = inStock.filter(it => !(it.expiry && dl(it) !== null && dl(it) < 0));
+return { soon, fresh };
+}
+function openCook(){ $("#ck-overlay").hidden = false; renderCook(); }
+function closeCook(){ if (ckBusy) return; $("#ck-overlay").hidden = true; }
+function renderCook(result, errMsg){
+const body = $("#ck-body"), { soon, fresh } = cookInputs();
+if (ckBusy){ body.replaceChildren(el("div",{class:"scan-result"}, el("span",{class:"spinner","aria-hidden":"true"}), "חושב על מתכונים… זה לוקח כמה שניות")); return; }
+const pref = el("input",{type:"text",maxlength:"80",value:ckPref,placeholder:"העדפות, למשל: צמחוני, מהיר, בלי תנור","aria-label":"העדפות"}); pref.oninput = () => { ckPref = pref.value; };
+const start = [
+errMsg ? el("div",{class:"notice",text:errMsg}) : null,
+soon.length ? el("div",{}, el("div",{class:"hint",text:"מוצרים שפגים בשבוע הקרוב:"}), el("div",{class:"meta"}, soon.map(it => el("span",{class:"pill soon",text:`${it.name}, ${daysLeft(it.expiry) === 0 ? "היום" : daysLeft(it.expiry) === 1 ? "מחר" : "עוד " + daysLeft(it.expiry) + " ימים"}`})))) : el("div",{class:"hint",text:"אין מוצרים שפגים בשבוע הקרוב. אפשר לבקש רעיון ממה שיש במלאי."}),
+pref,
+el("button",{class:"btn primary",type:"button",text:"הציעו לי מתכונים",disabled:!fresh.length,onclick:askCook})
+];
+if (!result){ body.replaceChildren(...start.filter(Boolean)); return; }
+const recipes = Array.isArray(result.recipes) ? result.recipes.slice(0, 4) : [];
+if (!recipes.length){ body.replaceChildren(...[el("div",{class:"notice",text:"לא קיבלתי מתכונים. נסו שוב."}), ...start.slice(1)].filter(Boolean)); return; }
+const arr = v => (Array.isArray(v) ? v : []).map(x => String(x)).filter(Boolean).slice(0, 12);
+const cards = recipes.map(r => {
+const missing = arr(r.missing), used = arr(r.uses_expiring), pan = arr(r.from_pantry), steps = arr(r.steps).slice(0, 8);
+const add = missing.length ? el("button",{class:"btn",type:"button",text:"הוספת החסר לרשימת הקניות",onclick:async function(){
+this.disabled = true; const u = auth.currentUser;
+for (const m of missing) await save("shop", newId(), { text: m.slice(0, 80), done: false, created: Date.now(), by: u?.email || "", byName: (u?.displayName || "").split(" ")[0] }).catch(() => {});
+this.textContent = "נוסף לרשימה";
+}}) : null;
+return el("div",{class:"scan-result"},
+el("div",{class:"rc-top"}, el("strong",{text:String(r.title || "מתכון").slice(0, 80)}), r.time_min ? el("span",{class:"hint",text:`${Math.round(Number(r.time_min) || 0)} דקות`}) : null),
+used.length ? el("div",{class:"meta"}, el("span",{text:"מנצל: "}), used.map(u => el("span",{class:"pill soon",text:u}))) : null,
+pan.length ? el("div",{class:"hint",text:"מהמלאי: " + pan.join(", ")}) : null,
+missing.length ? el("div",{class:"hint",text:"חסר: " + missing.join(", ")}) : null,
+steps.length ? el("ol",{style:"margin:0;padding-inline-start:20px;display:grid;gap:4px"}, steps.map(t => el("li",{text:t}))) : null,
+add);
+});
+body.replaceChildren(...[...cards, el("button",{class:"btn ghost",type:"button",text:"רעיונות אחרים",onclick:()=>renderCook()}), el("p",{class:"hint",text:"הרעיונות נוצרו על ידי בינה מלאכותית ואינם בהכרח מדויקים. בדקו שהמוצרים טריים ובטוחים לאכילה."})].filter(Boolean));
+}
+async function askCook(){
+const { soon, fresh } = cookInputs();
+const fmt = it => `${it.name} (${fmtQty(qtyOf(it))} ${it.unit || ""})`.replace(" )", ")");
+const prompt = `אתה שף ביתי. אלה המוצרים שיש לי בבית (מזווה, מקרר, מקפיא):
+${fresh.slice(0, 80).map(fmt).join(", ")}
+מוצרים שעומדים לפוג בקרוב: ${soon.length ? soon.map(it => `${it.name} (עוד ${daysLeft(it.expiry)} ימים)`).join(", ") : "אין"}.
+העדפות: ${ckPref.trim() || "אין"}.
+הצע 3 מתכונים פשוטים בעברית לארוחה אחת. תן עדיפות למוצרים שעומדים לפוג, והסתמך בעיקר על מה שיש. אל תשתמש במוצרים שלא ברשימה אלא בתור "חסר".
+החזר JSON בלבד: {"recipes":[{"title":string,"time_min":number,"uses_expiring":[string],"from_pantry":[string],"missing":[string],"steps":[string]}]}
+כללים: שמות מוצרים כפי שהם ברשימה. missing רק דברים קטנים וזולים (עד 3). עד 6 צעדים קצרים לכל מתכון.`;
+ckBusy = true; renderCook();
+try { const res = await readReceipt(null, prompt); ckBusy = false; renderCook(res); }
+catch(e){ ckBusy = false; renderCook(null, e && e.code === "demo" ? "הצעות מתכונים לא זמינות במצב ההדגמה." : errText(e)); }
+}
+$("#cook-btn").onclick = openCook;
+$("#ck-close").onclick = closeCook;
+$("#ck-overlay").addEventListener("click", e => { if (e.target.id === "ck-overlay") closeCook(); });
 /* ---------- general receipts collection ---------- */
 const GCATS = ["מזון וסופר","מסעדות וקפה","דלק ורכב","בית ותחזוקה","ביגוד והנעלה","בריאות","אלקטרוניקה","בילויים","חינוך וילדים","אחר"];
 let receipts = [], rcptErr = false, rMonth = todayStr().slice(0,7), gr = null, grBusy = false, grErr = "";
@@ -1106,7 +1204,7 @@ const nav = el("div",{style:"display:flex;align-items:center;justify-content:spa
 el("button",{class:"btn",type:"button",text:"חודש קודם",onclick:()=>{ rMonth = shiftMonth(rMonth, -1); render(); }}),
 el("b",{style:"font-size:1.05rem",text:monthLabel(rMonth)}),
 el("button",{class:"btn",type:"button",text:"חודש הבא",onclick:()=>{ rMonth = shiftMonth(rMonth, 1); render(); }}));
-const summary = el("div",{class:"stat",style:"cursor:default"}, el("b",{text:money(total)}),
+const summary = el("div",{class:"rsum"}, el("b",{text:money(total)}),
 el("span",{text:`${inM.length} קבלות` + (prevTotal ? ` · חודש קודם ${money(prevTotal)}` : "")}));
 const byCat = new Map(); for (const r of inM) byCat.set(r.category || "אחר", (byCat.get(r.category || "אחר") || 0) + (Number(r.total) || 0));
 const cats = [...byCat].sort((a,b) => b[1] - a[1]), cmax = Math.max(1, ...cats.map(c => c[1]));
@@ -1122,7 +1220,7 @@ el("span",{text:new Date(+m.slice(0,4), +m.slice(5) - 1, 1).toLocaleDateString("
 const rows = inM.length ? el("div",{class:"list"}, inM.map(r => el("button",{type:"button",class:"shop-row",style:"width:100%;text-align:start;background:none;border-inline:0;border-bottom:0;font:inherit;color:inherit",onclick:()=>openGeneral(r)},
 el("div",{class:"grow"}, el("div",{style:"font-weight:700",text:r.store || "ללא שם חנות"}), el("div",{class:"meta"}, el("span",{text:r.date ? fmtDate(r.date) : ""}), el("span",{class:"pill ok",text:r.category || "אחר"}), r.img ? el("span",{class:"pill ok",text:"יש תמונה"}) : null)),
 el("b",{text:money(Number(r.total) || 0)})))) : el("div",{class:"list"}, el("div",{class:"empty",text:"אין קבלות בחודש הזה."}));
-host.replaceChildren(el("button",{class:"btn primary",type:"button",text:"+ הוספת קבלה",onclick:()=>openGeneral()}), nav, summary, catBars, storeLine, rows, trend);
+host.replaceChildren(...[el("button",{class:"btn primary",type:"button",text:"+ הוספת קבלה",onclick:()=>openGeneral()}), nav, summary, catBars, storeLine, rows, trend].filter(Boolean));
 }
 function thumbOf(file){
 return loadImage(file).then(({ img, url }) => { let out = ""; for (const [side, q] of [[900, .6], [700, .5], [520, .45]]){ out = toCanvas(img, side, false).toDataURL("image/jpeg", q); if (out.length < 420000) break; } URL.revokeObjectURL(url); return out.length < 480000 ? out : ""; }).catch(() => "");
@@ -1146,11 +1244,11 @@ function renderGr(){
 const body = $("#gr-body");
 if (grBusy){ body.replaceChildren(el("div",{class:"scan-result"}, el("span",{class:"spinner","aria-hidden":"true"}), "קורא את הקבלה… זה לוקח כמה שניות")); return; }
 if (!gr){
-body.replaceChildren(grErr ? el("div",{class:"notice err",text:grErr}) : null,
+body.replaceChildren(...[grErr ? el("div",{class:"notice err",text:grErr}) : null,
 el("div",{class:"scan-drop"}, el("strong",{text:"צלמו קבלה או בחרו קובץ"}),
 el("div",{class:"filters",style:"justify-content:center"}, el("label",{class:"btn primary",for:"gr-cam",text:"צילום קבלה"}), el("label",{class:"btn",for:"gr-file",text:"PDF או צילום מסך"})),
 el("button",{class:"btn ghost",type:"button",text:"הוספה ידנית",onclick:()=>{ gr = { store:"", date: todayStr(), total: "", category:"אחר", note:"", img:"" }; renderGr(); }})),
-el("div",{class:"sheet-actions"}, el("button",{class:"btn ghost",type:"button",text:"סגירה",onclick:closeGr})));
+el("div",{class:"sheet-actions"}, el("button",{class:"btn ghost",type:"button",text:"סגירה",onclick:closeGr}))].filter(Boolean));
 return;
 }
 const f = (id, label, node) => el("div",{class:"field"}, el("label",{for:id,text:label}), node);
@@ -1160,17 +1258,17 @@ const total = el("input",{id:"gr-total",type:"number",step:"0.01",min:"0",inputm
 const cat = el("select",{id:"gr-cat"}, GCATS.map(c => el("option",{value:c,text:c}))); cat.value = GCATS.includes(gr.category) ? gr.category : "אחר"; gr.category = cat.value; cat.onchange = () => { gr.category = cat.value; };
 const note = el("input",{id:"gr-note",value:gr.note || "",maxlength:"120"}); note.oninput = () => { gr.note = note.value; };
 const del = gr.id ? el("button",{class:"btn danger",type:"button",text:"מחיקה",onclick:async function(){ if (!this.classList.contains("armed")){ this.classList.add("armed"); this.textContent = "לחצו שוב למחיקה"; return; } await removeDoc("receipts", gr.id); closeGr(); toast("הקבלה נמחקה"); }}) : null;
-body.replaceChildren(grErr ? el("div",{class:"notice err",text:grErr}) : null,
+body.replaceChildren(...[grErr ? el("div",{class:"notice err",text:grErr}) : null,
 gr.img ? el("img",{src:gr.img,alt:"תמונת הקבלה",class:"preview",style:"max-height:220px"}) : null,
 f("gr-store","חנות",store), el("div",{class:"grid2"}, f("gr-date","תאריך",date), f("gr-total","סכום (₪)",total)), f("gr-cat","קטגוריה",cat), f("gr-note","הערה",note),
-el("div",{class:"sheet-actions"}, el("div",{style:"display:flex;gap:8px"}, el("button",{class:"btn primary",type:"button",text:"שמירה",onclick:saveGr}), el("button",{class:"btn ghost",type:"button",text:"ביטול",onclick:closeGr})), del));
+el("div",{class:"sheet-actions"}, el("div",{style:"display:flex;gap:8px"}, el("button",{class:"btn primary",type:"button",text:"שמירה",onclick:saveGr}), el("button",{class:"btn ghost",type:"button",text:"ביטול",onclick:closeGr})), del)].filter(Boolean));
 }
 async function saveGr(){
 const t = Math.round((Number(gr.total) || 0) * 100) / 100;
 if (!(t > 0)){ toast("חסר סכום"); return; }
 if (!/^\d{4}-\d{2}-\d{2}$/.test(gr.date || "")){ toast("חסר תאריך"); return; }
 const data = { store: String(gr.store || "").trim().slice(0, 60), date: gr.date, total: t, category: GCATS.includes(gr.category) ? gr.category : "אחר", note: String(gr.note || "").trim().slice(0, 120), img: gr.img || "", source: gr.source || "manual", created: gr.created || Date.now(), by: gr.by || auth.currentUser?.email || "" };
-try { await setDoc(doc(fs, "receipts", gr.id || newId()), data); }
+try { await putDoc("receipts", gr.id || newId(), data); }
 catch(e){ toast("השמירה נכשלה. ייתכן שצריך לעדכן את חוקי האבטחה"); return; }
 rMonth = data.date.slice(0, 7); ui.tab = "rcpt"; closeGr(); render(); toast("הקבלה נשמרה");
 }
@@ -1264,6 +1362,39 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catc
 loginBtn.onclick = login;
 switchBtn.onclick = async () => { await signOut(auth); login(); };
 $("#logout-btn").onclick = () => signOut(auth);
+function startDemo(){
+const dd = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0"); };
+const mk = (name, location, category, qty, unit, min, exp, prices = [], noexp = false) => ({ id: newId(), name, location, category, qty, unit, min, expiry: exp === null ? "" : dd(exp), barcode: "", aliases: [], prices: prices.map(([o, s, p, q]) => ({ d: dd(o), s, p, q })), noexp, updated: Date.now(), created: Date.now() });
+items.push(
+mk("חלב 3%","מקרר","מוצרי חלב",2,"יח׳",2,2,[[-75,"שופרסל",6.9,1],[-40,"רמי לוי",6.4,1],[-6,"שופרסל",7.4,1]]),
+mk("יוגורט טבעי","מקרר","מוצרי חלב",1,"יח׳",2,-1),
+mk("גבינה לבנה 5%","מקרר","מוצרי חלב",1,"יח׳",1,9),
+mk("ביצים L","מקרר","ביצים",10,"יח׳",6,14,[[-50,"רמי לוי",27,1],[-8,"שופרסל",29.9,1]]),
+mk("עגבניות","מקרר","ירקות ופירות",1.5,"ק״ג",1,null),
+mk("מלפפונים","מקרר","ירקות ופירות",4,"יח׳",3,3),
+mk("חזה עוף","מקפיא","בשר ודגים",2,"אריזה",1,60),
+mk("שניצל קפוא","מקפיא","בשר ודגים",3,"אריזה",1,120),
+mk("אורז בסמטי","מזווה","יבשים",3,"אריזה",1,300),
+mk("פסטה פנה","מזווה","יבשים",4,"אריזה",2,400),
+mk("קמח לבן","מזווה","יבשים",1,"אריזה",2,200),
+mk("שמן זית","מזווה","שמנים",1,"בקבוק",2,250,[[-90,"שופרסל",38,1],[-45,"רמי לוי",41,1],[-8,"שופרסל",45,1]]),
+mk("טונה בשימורים","מזווה","שימורים",6,"קופסה",3,500),
+mk("רסק עגבניות","מזווה","שימורים",2,"קופסה",2,300),
+mk("קפה שחור","מזווה","משקאות",2,"אריזה",1,150),
+mk("מים מינרליים","מזווה","משקאות",0,"בקבוק",6,null,[],true),
+mk("אבקת כביסה","מזווה","ניקיון",1,"אריזה",1,null,[],true),
+mk("נייר טואלט","מזווה","ניקיון",8,"יח׳",4,null,[],true));
+extras.push({ id: newId(), text: "נייר אפייה", done: false, created: Date.now() }, { id: newId(), text: "סבון ידיים", done: false, created: Date.now() }, { id: newId(), text: "אבוקדו", done: true, created: Date.now() });
+const rc1 = (o, store, total, category, note = "") => ({ id: newId(), store, date: dd(o), total, category, note, img: "", source: "demo", created: Date.now() - o * 1000 });
+receipts.push(rc1(-2,"שופרסל דיל",286.4,"מזון וסופר"), rc1(-5,"סונול",190,"דלק ורכב"), rc1(-9,"סופר-פארם",162.9,"בריאות"), rc1(-12,"קפה גרג",58,"מסעדות וקפה"), rc1(-16,"רמי לוי",412.7,"מזון וסופר"), rc1(-23,"הום סנטר",249,"בית ותחזוקה","ברז ומברשות"),
+rc1(-33,"שופרסל דיל",301.2,"מזון וסופר"), rc1(-38,"פז",175,"דלק ורכב"), rc1(-44,"קסטרו",329,"ביגוד והנעלה"), rc1(-52,"רמי לוי",380.5,"מזון וסופר"),
+rc1(-64,"שופרסל דיל",268,"מזון וסופר"), rc1(-70,"סונול",205,"דלק ורכב"), rc1(-77,"איקאה",540,"בית ותחזוקה"), rc1(-85,"רמי לוי",351.3,"מזון וסופר"));
+mode = "db"; gate.hidden = true; $("#app").hidden = false; $("#fab-bar").hidden = false;
+$("#app").prepend(el("div",{class:"notice",style:"margin:8px 0"}, el("span",{text:"מצב הדגמה: הנתונים לדוגמה ולא נשמרים. קריאת קבלות אוטומטית לא פעילה כאן."})));
+const out = $("#logout-btn"); out.textContent = "יציאה מההדגמה"; out.onclick = () => { location.href = location.pathname; };
+render();
+}
+if (DEMO) startDemo(); else {
 getRedirectResult(auth).catch(() => {});
 onAuthStateChanged(auth, user => {
 unsubs.forEach(u => u()); unsubs = []; items = []; extras = []; receipts = []; rcptErr = false;
@@ -1294,6 +1425,7 @@ if (ch.type === "added" && !ch.doc.metadata.hasPendingWrites && d.by && d.by.toL
 if (shopNew.length){ clearTimeout(shopT); shopT = setTimeout(announce, 1500); }
 }, onErr));
 });
+}
 })();
 </script>
 </body>
