@@ -161,12 +161,13 @@ select.sort{border:1px solid var(--line);background:var(--surface);border-radius
 <h1>המזווה שלי</h1>
 <p class="sub" id="subline">מה יש בבית, מה עומד לפוג ומה צריך לקנות</p>
 </div>
-<div class="account"><img id="avatar" alt="" hidden referrerpolicy="no-referrer"><button class="btn ghost" id="bk-btn" type="button" aria-label="גיבוי וייצוא">גיבוי</button><button class="btn ghost" id="logout-btn" type="button">יציאה</button></div>
+<div class="account"><img id="avatar" alt="" hidden referrerpolicy="no-referrer"><button class="btn ghost" id="sx-btn" type="button">מחירי מוצרים</button><button class="btn ghost" id="bk-btn" type="button" aria-label="גיבוי וייצוא">גיבוי</button><button class="btn ghost" id="logout-btn" type="button">יציאה</button></div>
 </header>
 <section class="stats" id="stats" aria-label="סיכום"></section>
 <div class="tabs" role="tablist">
 <button class="tab" role="tab" id="tab-stock" aria-selected="true">מלאי</button>
 <button class="tab" role="tab" id="tab-shop" aria-selected="false">רשימת קניות</button>
+<button class="tab" role="tab" id="tab-rcpt" aria-selected="false">קבלות</button>
 </div>
 <div id="notice"></div>
 <section id="view-stock" class="shelf">
@@ -180,6 +181,9 @@ select.sort{border:1px solid var(--line);background:var(--surface);border-radius
 </div>
 <div class="chips" id="loc-chips"></div>
 <div id="stock-list" class="shelf"></div>
+</section>
+<section id="view-rcpt" class="shelf" hidden>
+<div id="rcpt-body" style="display:grid;gap:14px"></div>
 </section>
 <section id="view-shop" class="shelf" hidden>
 <div class="group">
@@ -196,6 +200,7 @@ select.sort{border:1px solid var(--line);background:var(--surface);border-radius
 </form>
 <div class="filters">
 <button class="btn primary" id="store-btn" type="button">בסופר</button>
+<button class="btn" id="wa-list" type="button">שליחה בוואטסאפ</button>
 <button class="btn" id="copy-list" type="button">העתקת הרשימה</button>
 <button class="btn ghost" id="clear-done" type="button">ניקוי פריטים שסומנו</button>
 </div>
@@ -241,6 +246,7 @@ select.sort{border:1px solid var(--line);background:var(--surface);border-radius
 <div class="field"><label for="f-exp">תאריך תפוגה</label><input id="f-exp" type="date"><span class="hint">אפשר להשאיר ריק</span></div>
 </div>
 <div class="field"><label for="f-code">ברקוד</label><input id="f-code" inputmode="numeric" autocomplete="off" dir="ltr" style="text-align:right" maxlength="32"><span class="hint" id="f-code-hint">אחרי ששומרים ברקוד, סריקה שלו תמצא את המוצר מיד</span></div>
+<div class="field" id="f-prices" hidden></div>
 <div class="sheet-actions">
 <div style="display:flex;gap:8px">
 <button class="btn primary" type="submit">שמירה</button>
@@ -295,6 +301,29 @@ select.sort{border:1px solid var(--line);background:var(--surface);border-radius
 <button class="btn" type="button" id="st-route">סדר המסלול</button>
 <button class="btn ghost" type="button" id="st-close">סגירה</button>
 </div>
+</div>
+</div>
+<div class="overlay" id="sx-overlay" hidden dir="rtl" lang="he">
+<div class="sheet" role="dialog" aria-labelledby="sx-title">
+<h2 id="sx-title">סטטיסטיקה</h2>
+<div id="sx-body" style="display:grid;gap:16px"></div>
+<div class="sheet-actions"><button class="btn ghost" type="button" id="sx-close">סגירה</button></div>
+</div>
+</div>
+<div class="overlay" id="gr-overlay" hidden dir="rtl" lang="he">
+<div class="sheet" role="dialog" aria-labelledby="gr-title">
+<h2 id="gr-title">קבלה לאוסף</h2>
+<div id="gr-body" style="display:grid;gap:12px"></div>
+<input id="gr-cam" type="file" accept="image/*" capture="environment" hidden>
+<input id="gr-file" type="file" accept="image/*,application/pdf" hidden>
+</div>
+</div>
+<div class="overlay" id="sh-overlay" hidden dir="rtl" lang="he">
+<div class="sheet" role="dialog" aria-labelledby="sh-title">
+<h2 id="sh-title">איזו קבלה זו?</h2>
+<button class="btn primary" type="button" id="sh-food">קבלת מזון: מעדכנת את המלאי</button>
+<button class="btn" type="button" id="sh-gen">קבלה כללית: נשמרת באוסף</button>
+<button class="btn ghost" type="button" id="sh-cancel">ביטול</button>
 </div>
 </div>
 <div class="toast" id="toast" hidden role="status"></div>
@@ -400,7 +429,9 @@ const shopTab = $("#tab-shop"); shopTab.replaceChildren(...["רשימת קניו
 shopTab.setAttribute("aria-selected", ui.tab === "shop");
 $("#view-stock").hidden = ui.tab !== "stock";
 $("#view-shop").hidden = ui.tab !== "shop";
-if (ui.tab === "stock") renderStock(); else renderShop();
+$("#view-rcpt").hidden = ui.tab !== "rcpt";
+$("#tab-rcpt").setAttribute("aria-selected", ui.tab === "rcpt");
+if (ui.tab === "stock") renderStock(); else if (ui.tab === "shop") renderShop(); else renderReceipts();
 }
 function renderStats(){
 let expired=0, soon=0, low=0;
@@ -511,6 +542,17 @@ el("button",{class:"btn ghost",type:"button","aria-label":"הסרה "+x.text,onc
 /* ---------- edit sheet ---------- */
 function fillSelect(sel, opts){ sel.replaceChildren(...opts.map(o => el("option",{value:o,text:o}))); }
 fillSelect($("#f-loc"), LOCS); fillSelect($("#f-cat"), CATS); fillSelect($("#f-unit"), UNITS);
+const unitPrice = e => e.q > 0 ? e.p / e.q : e.p;
+const money = n => "₪" + (Math.round(n * 100) / 100).toLocaleString("he-IL", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
+function renderPriceHistory(it){
+const box = $("#f-prices"), pr = (it && it.prices) || [];
+if (!pr.length){ box.hidden = true; box.replaceChildren(); return; }
+const ups = pr.map(unitPrice), last = pr[pr.length - 1];
+box.hidden = false;
+box.replaceChildren(el("label",{text:"היסטוריית מחירים (ליחידה)"}),
+el("div",{class:"hint",text:`אחרון ${money(unitPrice(last))} · הכי זול ${money(Math.min(...ups))} · הכי יקר ${money(Math.max(...ups))}`}),
+...pr.slice(-5).reverse().map(e => el("div",{class:"hint",text:`${e.d ? fmtDate(e.d) : ""}${e.s ? " · " + e.s : ""} · ${money(unitPrice(e))}`})));
+}
 function openSheet(it, preset = {}){
 ui.editId = it ? it.id : null;
 $("#sheet-title").textContent = it ? "עריכת מוצר" : "מוצר חדש";
@@ -523,6 +565,7 @@ $("#f-min").value = it ? minOf(it) : 1;
 $("#f-exp").value = it?.expiry || "";
 $("#f-code").value = it?.barcode || preset.barcode || "";
 $("#f-code-hint").textContent = preset.barcode ? "ברקוד חדש. תנו למוצר שם פעם אחת, ובסריקה הבאה הוא יזוהה לבד." : "אחרי ששומרים ברקוד, סריקה שלו תמצא את המוצר מיד";
+renderPriceHistory(it);
 const del = $("#del"); del.hidden = !it; del.classList.remove("armed"); del.textContent = "מחיקה";
 $("#overlay").hidden = false;
 setTimeout(() => $("#f-name").focus(), 30);
@@ -544,7 +587,7 @@ const data = {
 name, location: $("#f-loc").value, category: $("#f-cat").value,
 qty: Math.max(0, Number($("#f-qty").value) || 0), unit: $("#f-unit").value,
 min: Math.max(0, Number($("#f-min").value) || 0), expiry: $("#f-exp").value || "",
-barcode: cleanCode($("#f-code").value), aliases: prev?.aliases || [], noexp: !!(prev?.noexp && !$("#f-exp").value),
+barcode: cleanCode($("#f-code").value), aliases: prev?.aliases || [], prices: prev?.prices || [], noexp: !!(prev?.noexp && !$("#f-exp").value),
 updated: Date.now(), created: prev?.created || Date.now(),
 };
 const id = ui.editId || newId();
@@ -706,10 +749,12 @@ function receiptPrompt(){
 const known = items.map(it => ({ id: it.id, name: it.name, unit: it.unit || "" }));
 return `קיבלת קבלה מסופרמרקט או חנות בישראל (תמונה או PDF). חלץ את המוצרים שנקנו.
 החזר JSON בלבד, בפורמט:
-{"store": string|null, "date": "YYYY-MM-DD"|null, "items": [{"receipt_name": string, "qty": number, "unit": string, "barcode": string|null, "clean_name": string, "category": string, "location": string, "match_id": string|null}]}
+{"store": string|null, "date": "YYYY-MM-DD"|null, "items": [{"receipt_name": string, "qty": number, "unit": string, "barcode": string|null, "clean_name": string, "category": string, "location": string, "match_id": string|null, "price": number|null}], "total": number|null}
 כללים:
 - receipt_name: שם המוצר בדיוק כפי שהוא כתוב בקבלה.
 - qty: כמה יחידות נקנו. מוצר שנשקל: המשקל בק"ג ו-unit "ק״ג". אחרת unit אחד מ: ${UNITS.join(", ")}.
+- total: הסכום הסופי לתשלום בקבלה בשקלים, או null.
+- price: הסכום הכולל ששולם על השורה בשקלים (כולל הנחת שורה אם מופיעה מתחתיה), מספר בלבד, או null אם לא מופיע.
 - barcode: קוד מוצר או ברקוד של 7 עד 13 ספרות אם מופיע בשורה, אחרת null.
 - clean_name: שם קצר וברור בעברית, כמו "חלב 3%", "פסטה פנה", "עגבניות".
 - category: אחת מ: ${CATS.join(", ")}.
@@ -825,17 +870,18 @@ const lines = (Array.isArray(res.items) ? res.items : []).filter(l => l && l.rec
 receipt_name: String(l.receipt_name).slice(0, 80), clean_name: String(l.clean_name || l.receipt_name).slice(0, 60),
 qty: Math.max(0, Math.round((Number(l.qty) || 1) * 100) / 100), unit: String(l.unit || ""),
 barcode: l.barcode ? cleanCode(l.barcode) : "", category: String(l.category || ""), location: String(l.location || ""),
-match_id: l.match_id ? String(l.match_id) : null }));
+match_id: l.match_id ? String(l.match_id) : null,
+price: Number(l.price) > 0 && Number(l.price) < 100000 ? Math.round(Number(l.price) * 100) / 100 : 0 }));
 lines.forEach(l => { l.choice = matchFor(l); l.newName = l.clean_name; });
 if (!lines.length){ st.replaceChildren(el("div",{class:"scan-result"}, el("strong",{text:"לא נמצאו מוצרים בקבלה."}), el("span",{class:"hint",text:"ודאו שכל הקבלה נכנסה לתמונה ושהיא חדה, ונסו שוב."}))); $("#rc-start").hidden = false; return; }
-rc = { store: res.store ? String(res.store).slice(0, 40) : "", date: /^\d{4}-\d{2}-\d{2}$/.test(res.date || "") ? res.date : "", lines };
+rc = { total: Number(res.total) > 0 && Number(res.total) < 1e6 ? Math.round(Number(res.total) * 100) / 100 : 0, store: res.store ? String(res.store).slice(0, 40) : "", date: /^\d{4}-\d{2}-\d{2}$/.test(res.date || "") ? res.date : "", lines };
 st.replaceChildren(); renderReceipt();
 } catch(err){
 console.error(err);
 let msg = String((err && (err.message || err.code)) || err || "").slice(0, 200);
 let ac = "אתחול App Check: " + (acErr ? "נכשל (" + acErr.slice(0,120) + ")" : appCheck ? "הצליח" : "לא בוצע");
 if (appCheck){ try { const t = await acMod.getToken(appCheck, false); ac += " · טוקן: " + (t && t.token ? "התקבל" : "ריק"); } catch(e2){ ac += " · טוקן נכשל: " + String((e2 && (e2.code || e2.message)) || e2).slice(0,160); } }
-msg += " | " + ac + " | גרסה 16";
+msg += " | " + ac + " | גרסה 18";
 st.replaceChildren(el("div",{class:"scan-result err"}, el("strong",{text:errText(err)}), msg ? el("small",{text:msg}) : null));
 $("#rc-start").hidden = false;
 } finally { rcBusy = false; }
@@ -861,7 +907,7 @@ qty.addEventListener("input", () => { l.qty = qty.value; });
 const nn = l.choice === "new" ? el("input",{id:"rc-name-"+i,class:"rc-new",value:l.newName,maxlength:"60","aria-label":"שם המוצר החדש"}) : null;
 if (nn) nn.addEventListener("input", () => { l.newName = nn.value; });
 return el("div",{class:"rc-row"+(l.choice==="skip"?" skip":"")},
-el("div",{class:"rc-top"}, el("b",{text:l.receipt_name}), el("span",{class:"hint",text:l.unit||""})),
+el("div",{class:"rc-top"}, el("b",{text:l.receipt_name}), el("span",{class:"hint",text:[l.price ? "₪"+l.price : "", l.unit||""].filter(Boolean).join(" · ")})),
 el("div",{class:"rc-ctl"}, sel, qty), nn);
 });
 $("#rc-review").replaceChildren(head, el("div",{}, rows));
@@ -870,11 +916,13 @@ $("#rc-apply").hidden = false;
 $("#rc-apply").onclick = async () => {
 if (!rc) return;
 const btn = $("#rc-apply"); btn.disabled = true; btn.textContent = "מעדכן…";
-const add = new Map(), aliasMap = new Map(), codeMap = new Map(), news = [];
+const add = new Map(), aliasMap = new Map(), codeMap = new Map(), priceMap = new Map(), news = [];
+const rd = rc.date || todayStr(), rs = rc.store || "";
 for (const l of rc.lines){
 const q = Math.max(0, Number(l.qty) || 0); if (l.choice === "skip" || !q) continue;
 if (l.choice === "new"){ news.push({ l, q }); continue; }
 add.set(l.choice, (add.get(l.choice) || 0) + q);
+if (l.price > 0){ if (!priceMap.has(l.choice)) priceMap.set(l.choice, []); priceMap.get(l.choice).push({ d: rd, s: rs, p: l.price, q }); }
 if (!aliasMap.has(l.choice)) aliasMap.set(l.choice, []);
 aliasMap.get(l.choice).push(norm(l.receipt_name));
 if (l.barcode) codeMap.set(l.choice, l.barcode);
@@ -883,7 +931,7 @@ let up = 0, cr = 0;
 for (const [id, q] of add){
 const it = items.find(x => x.id === id); if (!it) continue;
 const aliases = Array.from(new Set([...(it.aliases || []), ...aliasMap.get(id)].filter(Boolean))).slice(-20);
-const data = { ...strip(it), qty: Math.round((qtyOf(it) + q) * 10) / 10, aliases, updated: Date.now() };
+const data = { ...strip(it), qty: Math.round((qtyOf(it) + q) * 10) / 10, aliases, prices: [...(it.prices || []), ...(priceMap.get(id) || [])].slice(-40), updated: Date.now() };
 if (!it.barcode && codeMap.get(id)) data.barcode = codeMap.get(id);
 pending.delete(id); clearTimeout(timers.get(id));
 save("items", id, data).catch(() => {}); up++;
@@ -891,9 +939,12 @@ save("items", id, data).catch(() => {}); up++;
 for (const { l, q } of news){
 const data = { name: (l.newName || l.clean_name).trim().slice(0, 60) || l.receipt_name, location: LOCS.includes(l.location) ? l.location : "מזווה",
 category: CATS.includes(l.category) ? l.category : "אחר", qty: q, unit: UNITS.includes(l.unit) ? l.unit : "יח׳", min: 1, expiry: "",
-barcode: l.barcode || "", aliases: [norm(l.receipt_name)].filter(Boolean), updated: Date.now(), created: Date.now() };
+barcode: l.barcode || "", aliases: [norm(l.receipt_name)].filter(Boolean), prices: l.price > 0 ? [{ d: rd, s: rs, p: l.price, q }] : [], updated: Date.now(), created: Date.now() };
 save("items", newId(), data).catch(() => {}); cr++;
 }
+try {
+if ((up || cr) && rc.total > 0) setDoc(doc(fs, "receipts", newId()), { store: rs, date: rd, total: rc.total, category: "מזון וסופר", note: "", img: "", source: "stock", created: Date.now(), by: auth.currentUser?.email || "" }).catch(() => {});
+} catch {}
 let crossed = 0;
 try {
 const bought = new Set();
@@ -918,6 +969,7 @@ toast(up || cr ? `המלאי עודכן: ${up} מוצרים עודכנו, ${cr} 
 $("#add-btn").onclick = () => openSheet();
 $("#tab-stock").onclick = () => { ui.tab = "stock"; render(); };
 $("#tab-shop").onclick = () => { ui.tab = "shop"; render(); };
+$("#tab-rcpt").onclick = () => { ui.tab = "rcpt"; render(); };
 $("#q").addEventListener("input", e => { ui.q = e.target.value; renderStock(); });
 $("#sort").addEventListener("change", e => { ui.sort = e.target.value; renderStock(); });
 $("#extra-form").addEventListener("submit", async e => {
@@ -935,6 +987,14 @@ const done = extras.filter(x => x.done);
 if (!done.length){ toast("אין פריטים מסומנים"); return; }
 for (const x of done) await removeDoc("shop", x.id);
 toast("הפריטים המסומנים הוסרו");
+};
+$("#wa-list").onclick = () => {
+const lines = [
+...items.filter(needsBuying).map(it => `• ${it.name} (${buyAmount(it)} ${it.unit||""})`.replace(" )",")")),
+...extras.filter(x => !x.done).map(x => `• ${x.text}`)
+];
+if (!lines.length){ toast("הרשימה ריקה"); return; }
+window.open("https://wa.me/?text=" + encodeURIComponent("רשימת קניות\n" + lines.join("\n")), "_blank", "noopener");
 };
 $("#copy-list").onclick = () => {
 const lines = [
@@ -1031,6 +1091,141 @@ else if (e.x) save("shop", e.x.id, { ...strip(e.x), done: true, updated: Date.no
 }
 toast(`${picked.length} מוצרים עודכנו במלאי וברשימה`, 3500); closeStore();
 };
+/* ---------- general receipts collection ---------- */
+const GCATS = ["מזון וסופר","מסעדות וקפה","דלק ורכב","בית ותחזוקה","ביגוד והנעלה","בריאות","אלקטרוניקה","בילויים","חינוך וילדים","אחר"];
+let receipts = [], rcptErr = false, rMonth = todayStr().slice(0,7), gr = null, grBusy = false, grErr = "";
+const monthLabel = m => new Date(+m.slice(0,4), +m.slice(5) - 1, 1).toLocaleDateString("he-IL", { month: "long", year: "numeric" });
+const shiftMonth = (m, d) => { const t = new Date(+m.slice(0,4), +m.slice(5) - 1 + d, 1); return t.getFullYear() + "-" + String(t.getMonth() + 1).padStart(2, "0"); };
+function renderReceipts(){
+const host = $("#rcpt-body");
+if (rcptErr){ host.replaceChildren(el("div",{class:"notice",text:"כדי לשמור קבלות צריך לעדכן את חוקי האבטחה של Firebase, פעם אחת. ההוראות נמצאות בהודעה שקיבלתם עם העדכון."})); return; }
+const sum = arr => arr.reduce((t, r) => t + (Number(r.total) || 0), 0);
+const inM = receipts.filter(r => (r.date || "").startsWith(rMonth)).sort((a,b) => (b.date || "").localeCompare(a.date || "") || (b.created || 0) - (a.created || 0));
+const total = sum(inM), prevTotal = sum(receipts.filter(r => (r.date || "").startsWith(shiftMonth(rMonth, -1))));
+const nav = el("div",{style:"display:flex;align-items:center;justify-content:space-between;gap:8px"},
+el("button",{class:"btn",type:"button",text:"חודש קודם",onclick:()=>{ rMonth = shiftMonth(rMonth, -1); render(); }}),
+el("b",{style:"font-size:1.05rem",text:monthLabel(rMonth)}),
+el("button",{class:"btn",type:"button",text:"חודש הבא",onclick:()=>{ rMonth = shiftMonth(rMonth, 1); render(); }}));
+const summary = el("div",{class:"stat",style:"cursor:default"}, el("b",{text:money(total)}),
+el("span",{text:`${inM.length} קבלות` + (prevTotal ? ` · חודש קודם ${money(prevTotal)}` : "")}));
+const byCat = new Map(); for (const r of inM) byCat.set(r.category || "אחר", (byCat.get(r.category || "אחר") || 0) + (Number(r.total) || 0));
+const cats = [...byCat].sort((a,b) => b[1] - a[1]), cmax = Math.max(1, ...cats.map(c => c[1]));
+const catBars = cats.length ? el("div",{style:"display:grid;gap:6px"}, cats.map(([k,v]) => el("div",{style:"display:grid;grid-template-columns:110px 1fr 70px;gap:8px;align-items:center;font-size:.9rem"},
+el("span",{text:k}), el("div",{style:"background:var(--surface-2);border-radius:999px;height:14px;overflow:hidden"}, el("div",{style:`background:var(--accent);height:100%;width:${Math.round(v / cmax * 100)}%`})), el("b",{style:"text-align:end",text:money(v)})))) : null;
+const byStore = new Map(); for (const r of inM){ const k = (r.store || "").trim(); if (k) byStore.set(k, (byStore.get(k) || 0) + (Number(r.total) || 0)); }
+const stores = [...byStore].sort((a,b) => b[1] - a[1]).slice(0, 3);
+const storeLine = stores.length ? el("div",{class:"hint",text:"חנויות מובילות: " + stores.map(([k,v]) => `${k} ${money(v)}`).join(" · ")}) : null;
+const months = []; for (let i = 5; i >= 0; i--) months.push(shiftMonth(todayStr().slice(0,7), -i));
+const mv = months.map(m => sum(receipts.filter(r => (r.date || "").startsWith(m)))), mmax = Math.max(1, ...mv);
+const trend = el("div",{style:"display:grid;gap:6px"}, el("h3",{style:"margin:0;font-size:.9rem",text:"6 חודשים אחרונים"}), months.map((m, i) => el("div",{style:"display:grid;grid-template-columns:70px 1fr 70px;gap:8px;align-items:center;font-size:.85rem"},
+el("span",{text:new Date(+m.slice(0,4), +m.slice(5) - 1, 1).toLocaleDateString("he-IL", { month: "short" })}), el("div",{style:"background:var(--surface-2);border-radius:999px;height:12px;overflow:hidden"}, el("div",{style:`background:var(--accent);height:100%;width:${Math.round(mv[i] / mmax * 100)}%`})), el("b",{style:"text-align:end",text:mv[i] ? money(mv[i]) : "-"}))));
+const rows = inM.length ? el("div",{class:"list"}, inM.map(r => el("button",{type:"button",class:"shop-row",style:"width:100%;text-align:start;background:none;border-inline:0;border-bottom:0;font:inherit;color:inherit",onclick:()=>openGeneral(r)},
+el("div",{class:"grow"}, el("div",{style:"font-weight:700",text:r.store || "ללא שם חנות"}), el("div",{class:"meta"}, el("span",{text:r.date ? fmtDate(r.date) : ""}), el("span",{class:"pill ok",text:r.category || "אחר"}), r.img ? el("span",{class:"pill ok",text:"יש תמונה"}) : null)),
+el("b",{text:money(Number(r.total) || 0)})))) : el("div",{class:"list"}, el("div",{class:"empty",text:"אין קבלות בחודש הזה."}));
+host.replaceChildren(el("button",{class:"btn primary",type:"button",text:"+ הוספת קבלה",onclick:()=>openGeneral()}), nav, summary, catBars, storeLine, rows, trend);
+}
+function thumbOf(file){
+return loadImage(file).then(({ img, url }) => { let out = ""; for (const [side, q] of [[900, .6], [700, .5], [520, .45]]){ out = toCanvas(img, side, false).toDataURL("image/jpeg", q); if (out.length < 420000) break; } URL.revokeObjectURL(url); return out.length < 480000 ? out : ""; }).catch(() => "");
+}
+const generalPrompt = () => `קיבלת קבלה או חשבונית (תמונה או PDF) מכל חנות או עסק בישראל. חלץ את הפרטים.
+החזר JSON בלבד: {"store": string|null, "date": "YYYY-MM-DD"|null, "total": number|null, "category": string, "note": string|null}
+כללים:
+- store: שם החנות או העסק כפי שמופיע בראש הקבלה, קצר.
+- date: תאריך הקנייה. תאריך ישראלי הוא יום/חודש/שנה.
+- total: הסכום הסופי לתשלום בשקלים, מספר בלבד.
+- category: אחת מ: ${GCATS.join(", ")}.
+- note: משפט קצר על מה נקנה, אם ברור, אחרת null.
+- אם זו לא קבלה: {"store": null, "date": null, "total": null, "category": "אחר", "note": null}.`;
+function openGeneral(existing){
+gr = existing ? { ...existing } : null; grBusy = false; grErr = "";
+$("#gr-title").textContent = existing ? "עריכת קבלה" : "קבלה לאוסף";
+$("#gr-overlay").hidden = false; renderGr();
+}
+function closeGr(){ if (grBusy) return; $("#gr-overlay").hidden = true; gr = null; }
+function renderGr(){
+const body = $("#gr-body");
+if (grBusy){ body.replaceChildren(el("div",{class:"scan-result"}, el("span",{class:"spinner","aria-hidden":"true"}), "קורא את הקבלה… זה לוקח כמה שניות")); return; }
+if (!gr){
+body.replaceChildren(grErr ? el("div",{class:"notice err",text:grErr}) : null,
+el("div",{class:"scan-drop"}, el("strong",{text:"צלמו קבלה או בחרו קובץ"}),
+el("div",{class:"filters",style:"justify-content:center"}, el("label",{class:"btn primary",for:"gr-cam",text:"צילום קבלה"}), el("label",{class:"btn",for:"gr-file",text:"PDF או צילום מסך"})),
+el("button",{class:"btn ghost",type:"button",text:"הוספה ידנית",onclick:()=>{ gr = { store:"", date: todayStr(), total: "", category:"אחר", note:"", img:"" }; renderGr(); }})),
+el("div",{class:"sheet-actions"}, el("button",{class:"btn ghost",type:"button",text:"סגירה",onclick:closeGr})));
+return;
+}
+const f = (id, label, node) => el("div",{class:"field"}, el("label",{for:id,text:label}), node);
+const store = el("input",{id:"gr-store",value:gr.store || "",maxlength:"60"}); store.oninput = () => { gr.store = store.value; };
+const date = el("input",{id:"gr-date",type:"date",value:gr.date || ""}); date.oninput = () => { gr.date = date.value; };
+const total = el("input",{id:"gr-total",type:"number",step:"0.01",min:"0",inputmode:"decimal",value:gr.total === "" ? "" : String(gr.total)}); total.oninput = () => { gr.total = total.value; };
+const cat = el("select",{id:"gr-cat"}, GCATS.map(c => el("option",{value:c,text:c}))); cat.value = GCATS.includes(gr.category) ? gr.category : "אחר"; gr.category = cat.value; cat.onchange = () => { gr.category = cat.value; };
+const note = el("input",{id:"gr-note",value:gr.note || "",maxlength:"120"}); note.oninput = () => { gr.note = note.value; };
+const del = gr.id ? el("button",{class:"btn danger",type:"button",text:"מחיקה",onclick:async function(){ if (!this.classList.contains("armed")){ this.classList.add("armed"); this.textContent = "לחצו שוב למחיקה"; return; } await removeDoc("receipts", gr.id); closeGr(); toast("הקבלה נמחקה"); }}) : null;
+body.replaceChildren(grErr ? el("div",{class:"notice err",text:grErr}) : null,
+gr.img ? el("img",{src:gr.img,alt:"תמונת הקבלה",class:"preview",style:"max-height:220px"}) : null,
+f("gr-store","חנות",store), el("div",{class:"grid2"}, f("gr-date","תאריך",date), f("gr-total","סכום (₪)",total)), f("gr-cat","קטגוריה",cat), f("gr-note","הערה",note),
+el("div",{class:"sheet-actions"}, el("div",{style:"display:flex;gap:8px"}, el("button",{class:"btn primary",type:"button",text:"שמירה",onclick:saveGr}), el("button",{class:"btn ghost",type:"button",text:"ביטול",onclick:closeGr})), del));
+}
+async function saveGr(){
+const t = Math.round((Number(gr.total) || 0) * 100) / 100;
+if (!(t > 0)){ toast("חסר סכום"); return; }
+if (!/^\d{4}-\d{2}-\d{2}$/.test(gr.date || "")){ toast("חסר תאריך"); return; }
+const data = { store: String(gr.store || "").trim().slice(0, 60), date: gr.date, total: t, category: GCATS.includes(gr.category) ? gr.category : "אחר", note: String(gr.note || "").trim().slice(0, 120), img: gr.img || "", source: gr.source || "manual", created: gr.created || Date.now(), by: gr.by || auth.currentUser?.email || "" };
+try { await setDoc(doc(fs, "receipts", gr.id || newId()), data); }
+catch(e){ toast("השמירה נכשלה. ייתכן שצריך לעדכן את חוקי האבטחה"); return; }
+rMonth = data.date.slice(0, 7); ui.tab = "rcpt"; closeGr(); render(); toast("הקבלה נשמרה");
+}
+async function processGeneral(file){
+grBusy = true; grErr = ""; gr = null; renderGr();
+try {
+const [res, img] = await Promise.all([readReceipt(await fileToPart(file), generalPrompt()), /^image\//.test(file.type) ? thumbOf(file) : Promise.resolve("")]);
+const t = Number(res.total) > 0 && Number(res.total) < 1e6 ? Math.round(Number(res.total) * 100) / 100 : "";
+gr = { store: res.store ? String(res.store).slice(0, 60) : "", date: /^\d{4}-\d{2}-\d{2}$/.test(res.date || "") ? res.date : todayStr(), total: t, category: GCATS.includes(res.category) ? res.category : "אחר", note: res.note ? String(res.note).slice(0, 120) : "", img, source: "scan" };
+grBusy = false; renderGr();
+} catch(e){ grBusy = false; gr = null; grErr = errText(e); renderGr(); }
+}
+$("#gr-cam").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) processGeneral(f); });
+$("#gr-file").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) processGeneral(f); });
+$("#gr-overlay").addEventListener("click", e => { if (e.target.id === "gr-overlay") closeGr(); });
+let sharedFile = null;
+function chooseShared(file){ sharedFile = file; $("#sh-overlay").hidden = false; }
+$("#sh-food").onclick = () => { $("#sh-overlay").hidden = true; const f = sharedFile; sharedFile = null; if (f){ openReceipt(); processReceiptFile(f); } };
+$("#sh-gen").onclick = () => { $("#sh-overlay").hidden = true; const f = sharedFile; sharedFile = null; if (f){ openGeneral(); processGeneral(f); } };
+$("#sh-cancel").onclick = () => { $("#sh-overlay").hidden = true; sharedFile = null; };
+/* ---------- statistics ---------- */
+function openStats(){
+const flat = [];
+for (const it of items) for (const e of (it.prices || [])) flat.push({ ...e, it });
+const body = $("#sx-body");
+if (!flat.length){ body.replaceChildren(el("div",{class:"empty",text:"עדיין אין נתוני מחירים. סרקו קבלה עם מחירים והסטטיסטיקה תתחיל להתמלא."})); $("#sx-overlay").hidden = false; return; }
+const byMonth = new Map();
+for (const e of flat){ const k = (e.d || "").slice(0,7); if (!k) continue; byMonth.set(k, (byMonth.get(k) || 0) + e.p); }
+const now = new Date(), months = [];
+for (let i = 5; i >= 0; i--){ const d = new Date(now.getFullYear(), now.getMonth() - i, 1); months.push(d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0")); }
+const max = Math.max(1, ...months.map(m => byMonth.get(m) || 0));
+const mName = m => new Date(+m.slice(0,4), +m.slice(5) - 1, 1).toLocaleDateString("he-IL", { month: "long" });
+const bars = el("div",{style:"display:grid;gap:6px"}, months.map(m => { const v = byMonth.get(m) || 0; return el("div",{style:"display:grid;grid-template-columns:70px 1fr 70px;gap:8px;align-items:center;font-size:.9rem"},
+el("span",{text:mName(m)}), el("div",{style:"background:var(--surface-2);border-radius:999px;height:14px;overflow:hidden"}, el("div",{style:`background:var(--accent);height:100%;width:${Math.round(v/max*100)}%`})), el("b",{style:"text-align:end",text:v ? money(v) : "-"})); }));
+const cur = months[months.length - 1], curFlat = flat.filter(e => (e.d || "").startsWith(cur));
+const group = (arr, keyFn) => { const m = new Map(); for (const e of arr){ const k = keyFn(e); m.set(k, (m.get(k) || 0) + e.p); } return [...m].sort((a,b) => b[1]-a[1]); };
+const list = (rows, empty) => rows.length ? el("div",{style:"display:grid;gap:4px"}, rows.map(([k,v]) => el("div",{style:"display:flex;justify-content:space-between;gap:8px"}, el("span",{text:k}), el("b",{text:v})))) : el("div",{class:"hint",text:empty});
+const cats = group(curFlat, e => e.it.category || "אחר").slice(0,6).map(([k,v]) => [k, money(v)]);
+const tops = group(curFlat, e => e.it.name || "").slice(0,5).map(([k,v]) => [k, money(v)]);
+const changes = [];
+for (const it of items){ const pr = it.prices || []; if (pr.length < 2) continue; const a = unitPrice(pr[pr.length-2]), b = unitPrice(pr[pr.length-1]); if (a > 0){ const pct = (b - a) / a * 100; if (Math.abs(pct) >= 5) changes.push({ name: it.name, pct, a, b }); } }
+changes.sort((x,y) => y.pct - x.pct);
+const chRow = c => [c.name, `${c.pct > 0 ? "+" : ""}${Math.round(c.pct)}% (${money(c.a)} ← ${money(c.b)})`];
+const h = t => el("h3",{style:"margin:0 0 6px;font-size:.95rem",text:t});
+body.replaceChildren(
+el("div",{}, h("הוצאות לפי חודש"), bars),
+el("div",{}, h(`לפי קטגוריה, ${mName(cur)}`), list(cats, "אין קניות החודש.")),
+el("div",{}, h(`המוצרים היקרים, ${mName(cur)}`), list(tops, "אין קניות החודש.")),
+el("div",{}, h("שינויי מחיר מהקנייה הקודמת"), list([...changes.filter(c => c.pct > 0).slice(0,5), ...changes.filter(c => c.pct < 0).reverse().slice(0,3)].map(chRow), "אין שינוי משמעותי במחירים.")),
+el("p",{class:"hint",text:"הנתונים מבוססים על קבלות שנסרקו ושויכו למוצרים במזווה. קבלות שדילגתם על שורות מהן, או מוצרים שנמחקו, לא נספרים."}));
+$("#sx-overlay").hidden = false;
+}
+$("#sx-btn").onclick = openStats;
+$("#sx-close").onclick = () => { $("#sx-overlay").hidden = true; };
+$("#sx-overlay").addEventListener("click", e => { if (e.target.id === "sx-overlay") $("#sx-overlay").hidden = true; });
 /* ---------- backup / export ---------- */
 function csvCell(v){ v = v == null ? "" : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g,'""') + '"' : v; }
 function buildCsv(){
@@ -1062,7 +1257,7 @@ const c = await caches.open("shared-receipt"), r = await c.match("shared-file");
 const blob = await r.blob(); await c.delete("shared-file");
 history.replaceState(null, "", location.pathname);
 const file = new File([blob], decodeURIComponent(r.headers.get("X-Name") || "receipt"), { type: r.headers.get("Content-Type") || blob.type });
-openReceipt(); toast("הקבלה התקבלה"); processReceiptFile(file);
+chooseShared(file); 
 } catch(e){ console.error("share", e); }
 }
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(e => console.error("sw", e));
@@ -1071,7 +1266,7 @@ switchBtn.onclick = async () => { await signOut(auth); login(); };
 $("#logout-btn").onclick = () => signOut(auth);
 getRedirectResult(auth).catch(() => {});
 onAuthStateChanged(auth, user => {
-unsubs.forEach(u => u()); unsubs = []; items = []; extras = [];
+unsubs.forEach(u => u()); unsubs = []; items = []; extras = []; receipts = []; rcptErr = false;
 if (!user){ showGate("ניהול המלאי של הבית, משותף לכל בני הבית.", { login: true }); return; }
 const a = $("#avatar"); if (user.photoURL){ a.src = user.photoURL; a.hidden = false; } else a.hidden = true;
 a.title = user.email || "";
@@ -1081,6 +1276,7 @@ const denied = () => { unsubs.forEach(u => u()); unsubs = []; showGate(`לחשב
 const onErr = e => { if (e && e.code === "permission-denied") denied(); else { mode = "db"; render(); toast("בעיה בטעינת הנתונים"); } };
 const ready = k => { seen[k] = true; if (seen.items && seen.shop){ const first = mode !== "db"; mode = "db"; if (first) setTimeout(handleShared, 300); } };
 unsubs.push(onSnapshot(collection(fs, "items"), snap => { items = snap.docs.map(d => ({ id: d.id, ...d.data() })); ready("items"); render(); }, onErr));
+unsubs.push(onSnapshot(collection(fs, "receipts"), snap => { receipts = snap.docs.map(d => ({ id: d.id, ...d.data() })); rcptErr = false; if (ui.tab === "rcpt") render(); }, e => { rcptErr = true; if (ui.tab === "rcpt") render(); }));
 let shopFirst = true, shopNew = [], shopT;
 const announce = () => {
 const names = [...new Set(shopNew.map(x => x.email === "shlomitraz5@gmail.com" ? "שלומית הוסיפה" : (x.name ? x.name + " הוסיף/ה" : "מישהו מבני הבית הוסיף/ה")))];
