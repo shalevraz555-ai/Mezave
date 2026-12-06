@@ -63,6 +63,11 @@ button{cursor:pointer}
 .stat:nth-child(2).bad{box-shadow:0 0 0 2px var(--exp-ring)}.stat:nth-child(3).warn{box-shadow:0 0 0 2px var(--soon-ring)}
 .stat b{font-family:var(--display);font-weight:400;font-size:1.6rem;line-height:1.2;font-variant-numeric:tabular-nums}
 .stat span{color:inherit;font-size:.85rem;font-weight:600}
+body[data-tab="rcp"]{--bg:#fff6ec;--surface-2:#ffe6cf;--line:#f0d3b6}
+#view-rcp{--accent:#c8431a;--accent-ink:#fff;--t1:#ffe6cf;--t1i:#6b3a1c;--muted:#7a5a46;--ink:#3a2318}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) body[data-tab="rcp"]{--bg:#1f140d;--surface-2:#3a2418;--line:#4a3222}
+:root:not([data-theme="light"]) #view-rcp{--accent:#f08a5d;--accent-ink:#2b1306;--t1:#3a2418;--t1i:#ffd2b8;--muted:#c9ab98;--ink:#f1e4da}}
+.rp-have{background:#dcf1e3;color:#14562f}.rp-miss{background:#ffe3d6;color:#8f2a0c}.rp-part{background:#ffecc9;color:#8a4b00}
 body[data-tab="rcpt"]{--bg:#eaf6fc;--surface-2:#d3ebf7;--line:#c3e1f1}
 #view-rcpt{--accent:#0e6e9c;--accent-ink:#fff;--t1:#c9e8f8;--t1i:#0b4a6b;--muted:#3d5f75;--ink:#10283a}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) body[data-tab="rcpt"]{--bg:#0f1c26;--surface-2:#1b3342;--line:#27424f}
@@ -70,8 +75,8 @@ body[data-tab="rcpt"]{--bg:#eaf6fc;--surface-2:#d3ebf7;--line:#c3e1f1}
 .rsum{background:var(--t1);color:var(--t1i);border-radius:16px;padding:14px 16px;display:grid;gap:2px}.rsum b{font-family:var(--display);font-weight:400;font-size:1.9rem;line-height:1.2}.rsum span{font-weight:600;font-size:.9rem}
 .stat[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 @media (max-width:480px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.tabs{display:flex;gap:4px;background:var(--surface-2);padding:4px;border-radius:999px;width:fit-content}
-.tab{border:0;background:transparent;border-radius:999px;padding:7px 18px;font-weight:600;color:var(--muted)}
+.tabs{max-width:100%;overflow-x:auto;display:flex;gap:4px;background:var(--surface-2);padding:4px;border-radius:999px;width:fit-content}
+.tab{border:0;background:transparent;border-radius:999px;padding:7px 14px;font-weight:600;color:var(--muted);white-space:nowrap}
 .tab[aria-selected="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgb(0 0 0 / .08)}
 .tab .count{font-variant-numeric:tabular-nums;background:var(--accent);color:var(--accent-ink);border-radius:999px;padding:0 7px;font-size:.8rem;margin-inline-start:6px}
 .filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
@@ -173,6 +178,7 @@ select.sort{border:1px solid var(--line);background:var(--surface);border-radius
 <button class="tab" role="tab" id="tab-stock" aria-selected="true">מלאי</button>
 <button class="tab" role="tab" id="tab-shop" aria-selected="false">רשימת קניות</button>
 <button class="tab" role="tab" id="tab-rcpt" aria-selected="false">קבלות</button>
+<button class="tab" role="tab" id="tab-rcp" aria-selected="false">מתכונים</button>
 </div>
 <div id="notice"></div>
 <section id="view-stock" class="shelf">
@@ -187,6 +193,9 @@ select.sort{border:1px solid var(--line);background:var(--surface);border-radius
 </div>
 <div class="chips" id="loc-chips"></div>
 <div id="stock-list" class="shelf"></div>
+</section>
+<section id="view-rcp" class="shelf" hidden>
+<div id="rcp-body" style="display:grid;gap:14px"></div>
 </section>
 <section id="view-rcpt" class="shelf" hidden>
 <div id="rcpt-body" style="display:grid;gap:14px"></div>
@@ -339,6 +348,20 @@ select.sort{border:1px solid var(--line);background:var(--surface);border-radius
 <div class="sheet-actions"><button class="btn ghost" type="button" id="ck-close">סגירה</button></div>
 </div>
 </div>
+<div class="overlay" id="rp-overlay" hidden dir="rtl" lang="he">
+<div class="sheet" role="dialog" aria-labelledby="rp-title">
+<h2 id="rp-title">הוספת מתכון</h2>
+<div id="rp-body" style="display:grid;gap:12px"></div>
+<input id="rp-cam" type="file" accept="image/*" capture="environment" hidden>
+<input id="rp-file" type="file" accept="image/*,application/pdf" hidden>
+</div>
+</div>
+<div class="overlay" id="rv-overlay" hidden dir="rtl" lang="he">
+<div class="sheet" role="dialog" aria-label="מתכון">
+<div id="rv-body" style="display:grid;gap:10px"></div>
+<div class="sheet-actions"><button class="btn ghost" type="button" id="rv-close">סגירה</button></div>
+</div>
+</div>
 <div class="toast" id="toast" hidden role="status"></div>
 <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
 <script>
@@ -370,7 +393,7 @@ const CAT_HUE = {"יבשים":38,"שימורים":12,"מוצרי חלב":215,"ב
 const UNITS = ["יח׳","אריזה","ק״ג","גרם","ליטר","מ״ל","בקבוק","קופסה"];
 const SOON = 3; // days
 let mode = "loading", db = null;
-let items = [], extras = [];
+let items = [], extras = [], recipes = [], rcpErr = false;
 const pending = new Map(); // id -> qty awaiting write
 const timers = new Map();
 const ui = { tab: "stock", loc: "הכל", focus: null, q: "", sort: "urgent", editId: null };
@@ -414,7 +437,7 @@ function fmtQty(n){ return Number.isInteger(n) ? String(n) : n.toFixed(1).replac
 /* ---------- storage: Firestore (works offline, syncs when back online) ---------- */
 const DEMO = new URLSearchParams(location.search).has("demo");
 function demoPut(coll, id, data){
-const arr = coll === "items" ? items : coll === "shop" ? extras : receipts;
+const arr = coll === "items" ? items : coll === "shop" ? extras : coll === "recipes" ? recipes : receipts;
 const row = { id, ...data }, i = arr.findIndex(x => x.id === id);
 if (i >= 0) arr[i] = row; else arr.push(row);
 render();
@@ -425,7 +448,7 @@ try { await putDoc(coll, id, data); }
 catch(e){ toast(e && e.code === "permission-denied" ? "אין לחשבון הזה הרשאה לשנות את המזווה" : "השמירה נכשלה, נסו שוב"); throw e; }
 }
 async function removeDoc(coll, id){
-if (DEMO){ const arr = coll === "items" ? items : coll === "shop" ? extras : receipts; const i = arr.findIndex(x => x.id === id); if (i >= 0) arr.splice(i, 1); render(); return; }
+if (DEMO){ const arr = coll === "items" ? items : coll === "shop" ? extras : coll === "recipes" ? recipes : receipts; const i = arr.findIndex(x => x.id === id); if (i >= 0) arr.splice(i, 1); render(); return; }
 try { await deleteDoc(doc(fs, coll, id)); } catch(e){ toast("המחיקה נכשלה, נסו שוב"); }
 }
 const newId = () => "i" + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
@@ -454,7 +477,9 @@ $("#view-stock").hidden = ui.tab !== "stock";
 $("#view-shop").hidden = ui.tab !== "shop";
 $("#view-rcpt").hidden = ui.tab !== "rcpt";
 $("#tab-rcpt").setAttribute("aria-selected", ui.tab === "rcpt");
-if (ui.tab === "stock") renderStock(); else if (ui.tab === "shop") renderShop(); else renderReceipts();
+$("#view-rcp").hidden = ui.tab !== "rcp";
+$("#tab-rcp").setAttribute("aria-selected", ui.tab === "rcp");
+if (ui.tab === "stock") renderStock(); else if (ui.tab === "shop") renderShop(); else if (ui.tab === "rcp") renderRecipes(); else renderReceipts();
 }
 function renderStats(){
 let expired=0, soon=0, low=0;
@@ -912,7 +937,7 @@ console.error(err);
 let msg = String((err && (err.message || err.code)) || err || "").slice(0, 200);
 let ac = "אתחול App Check: " + (acErr ? "נכשל (" + acErr.slice(0,120) + ")" : appCheck ? "הצליח" : "לא בוצע");
 if (appCheck){ try { const t = await acMod.getToken(appCheck, false); ac += " · טוקן: " + (t && t.token ? "התקבל" : "ריק"); } catch(e2){ ac += " · טוקן נכשל: " + String((e2 && (e2.code || e2.message)) || e2).slice(0,160); } }
-msg += " | " + ac + " | גרסה 22";
+msg += " | " + ac + " | גרסה 23";
 st.replaceChildren(el("div",{class:"scan-result err"}, el("strong",{text:errText(err)}), msg ? el("small",{text:msg}) : null));
 $("#rc-start").hidden = false;
 } finally { rcBusy = false; }
@@ -1009,6 +1034,7 @@ $("#add-btn").onclick = () => openSheet();
 $("#tab-stock").onclick = () => { ui.tab = "stock"; render(); };
 $("#tab-shop").onclick = () => { ui.tab = "shop"; render(); };
 $("#tab-rcpt").onclick = () => { ui.tab = "rcpt"; render(); };
+$("#tab-rcp").onclick = () => { ui.tab = "rcp"; render(); };
 $("#q").addEventListener("input", e => { ui.q = e.target.value; renderStock(); });
 $("#sort").addEventListener("change", e => { ui.sort = e.target.value; renderStock(); });
 $("#extra-form").addEventListener("submit", async e => {
@@ -1130,6 +1156,152 @@ else if (e.x) save("shop", e.x.id, { ...strip(e.x), done: true, updated: Date.no
 }
 toast(`${picked.length} מוצרים עודכנו במלאי וברשימה`, 3500); closeStore();
 };
+/* ---------- recipes ---------- */
+const RUNITS = ["כוס","כוסות","כף","כפות","כפית","כפיות","גרם","קג","ק״ג","מ״ל","ליטר","יח׳","יחידה","יחידות","חבילה","קופסה","שן","שיני","קורט","חופן"];
+const STAPLES = ["מים","מלח","פלפל","פלפל שחור"];
+const rnorm = x => norm(x).replace(/(^| )ה(?=\S{2})/g, "$1");
+function parseIngLine(line){
+line = String(line || "").trim(); if (!line) return null;
+const m = line.match(/^(\d+(?:[.,]\d+)?|\d+\/\d+|½|¼|¾)?\s*(.*)$/);
+let qty = null, rest = line;
+if (m && m[1]){ const q = m[1]; qty = q === "½" ? .5 : q === "¼" ? .25 : q === "¾" ? .75 : q.includes("/") ? (+q.split("/")[0] / +q.split("/")[1]) : +q.replace(",", "."); rest = m[2]; }
+let unit = ""; const w = rest.split(/\s+/);
+if (w.length > 1 && RUNITS.includes(w[0].replace(/["']/g, "״"))){ unit = w[0]; rest = w.slice(1).join(" "); }
+const name = rest.trim(); if (!name) return null;
+return { name: name.slice(0, 60), qty: qty && isFinite(qty) ? Math.round(qty * 100) / 100 : null, unit, staple: STAPLES.includes(rnorm(name)) };
+}
+const ingLine = g => [g.qty != null ? fmtQty(g.qty) : "", g.unit || "", g.name].filter(Boolean).join(" ");
+function matchItem(ing, rcp){
+const link = rcp.links && rcp.links[ing.name];
+if (link === "none") return null;
+if (link) return items.find(x => x.id === link) || null;
+const n = rnorm(ing.name); if (n.length < 2) return null;
+const hit = items.filter(it => { const m = rnorm(it.name); return m.length >= 2 && (m.includes(n) || (m.length >= 3 && n.includes(m)) || (it.aliases || []).some(a => rnorm(a) === n)); });
+return hit.sort((a, b) => (qtyOf(b) > 0) - (qtyOf(a) > 0))[0] || null;
+}
+function ingStatus(ing, rcp){
+if (ing.staple) return { st: "staple" };
+const it = matchItem(ing, rcp);
+if (!it) return { st: "miss" };
+const q = qtyOf(it), dl = daysLeft(it.expiry);
+if (q <= 0) return { st: "miss", it };
+if (dl !== null && dl < 0) return { st: "miss", it, expired: true };
+const same = ing.unit && it.unit && rnorm(ing.unit) === rnorm(it.unit);
+if (ing.qty && same && q < ing.qty) return { st: "part", it, q };
+return { st: "have", it, q };
+}
+function recipeStatus(r){
+const list = (r.ingredients || []).map(g => ({ g, ...ingStatus(g, r) }));
+const miss = list.filter(x => x.st === "miss"), part = list.filter(x => x.st === "part");
+return { list, miss, part, count: miss.length + part.length };
+}
+function renderRecipes(){
+const host = $("#rcp-body");
+if (rcpErr){ host.replaceChildren(el("div",{class:"notice",text:"כדי לשמור מתכונים צריך לעדכן את חוקי האבטחה של Firebase, פעם אחת. ההוראות בהודעה שקיבלתם עם העדכון."})); return; }
+const rows = recipes.map(r => ({ r, s: recipeStatus(r) })).sort((a,b) => a.s.count - b.s.count || (a.r.title || "").localeCompare(b.r.title || "", "he"));
+const f = ui.rf || "all";
+const shown = rows.filter(x => f === "all" || (f === "ready" && x.s.count === 0) || (f === "near" && x.s.count <= 2));
+const readyN = rows.filter(x => x.s.count === 0).length;
+const chips = el("div",{class:"chips"}, [["all", `הכל (${rows.length})`], ["ready", `אפשר לבשל עכשיו (${readyN})`], ["near", "חסר עד 2"]].map(([k, t]) => el("button",{class:"chip",type:"button","aria-pressed":f === k,text:t,onclick:()=>{ ui.rf = k; render(); }})));
+const list = shown.length ? el("div",{class:"list"}, shown.map(({ r, s }) => el("button",{type:"button",class:"shop-row",style:"width:100%;text-align:start;background:none;border-inline:0;border-bottom:0;font:inherit;color:inherit",onclick:()=>openRecipe(r)},
+el("div",{class:"grow"}, el("div",{style:"font-weight:700;font-size:1.05rem",text:r.title || "מתכון"}),
+el("div",{class:"meta"}, r.time_min ? el("span",{text:`${r.time_min} דקות`}) : null,
+s.count === 0 ? el("span",{class:"pill rp-have",text:"יש הכול"}) : el("span",{class:"pill rp-miss",text:`חסר ${s.count}: ${[...s.miss, ...s.part].slice(0,3).map(x => x.g.name).join(", ")}${s.count > 3 ? "…" : ""}`}))))))
+: el("div",{class:"list"}, el("div",{class:"empty",text: rows.length ? "אין מתכונים שמתאימים לסינון." : "עוד אין מתכונים. הוסיפו מתכון בצילום, בהדבקה או ידנית."}));
+host.replaceChildren(...[el("button",{class:"btn primary",type:"button",text:"+ הוספת מתכון",onclick:()=>openRcpAdd()}), rows.length ? chips : null, list].filter(Boolean));
+}
+function openRecipe(r){
+const cur = recipes.find(x => x.id === r.id) || r;
+const s = recipeStatus(cur), body = $("#rv-body");
+const mark = { have: ["✓", "rp-have", "יש"], part: ["~", "rp-part", "חלקי"], miss: ["✗", "rp-miss", "חסר"], staple: ["•", "", "בסיס"] };
+const itemOpts = [...items].sort((a,b) => (a.name || "").localeCompare(b.name || "", "he"));
+const ingRows = s.list.map(x => {
+const m = mark[x.st];
+const sel = el("select",{class:"sort","aria-label":"התאמת מוצר ל"+x.g.name,style:"max-width:160px"}, el("option",{value:"",text:"התאמה אוטומטית"}), el("option",{value:"none",text:"אין במלאי"}), itemOpts.map(it => el("option",{value:it.id,text:it.name})));
+sel.value = (cur.links && cur.links[x.g.name]) || "";
+sel.onchange = async () => { const links = { ...(cur.links || {}) }; if (sel.value) links[x.g.name] = sel.value; else delete links[x.g.name]; await save("recipes", cur.id, { ...strip(cur), links, updated: Date.now() }).catch(() => {}); openRecipe({ id: cur.id }); };
+return el("div",{class:"rc-row"}, el("div",{class:"rc-top"}, el("b",{text:ingLine(x.g)}), el("span",{class:"pill " + m[1],text:`${m[0]} ${m[2]}${x.it ? " · " + x.it.name : ""}${x.expired ? " (פג תוקף)" : ""}`})),
+x.st === "staple" ? null : el("div",{class:"filters"}, sel));
+});
+const missing = [...s.miss, ...s.part].map(x => x.g);
+body.replaceChildren(...[
+el("h3",{style:"margin:0;font-size:1.1rem",text:cur.title || "מתכון"}),
+el("div",{class:"hint",text:[cur.time_min ? cur.time_min + " דקות" : "", cur.servings ? cur.servings + " מנות" : ""].filter(Boolean).join(" · ")}),
+s.count === 0 ? el("div",{class:"notice",text:"יש לכם את כל המצרכים."}) : el("div",{class:"notice",text:`חסרים ${s.count} מצרכים.`}),
+missing.length ? el("button",{class:"btn primary",type:"button",text:"הוספת החסר לרשימת הקניות",onclick:async function(){ this.disabled = true; const u = auth.currentUser; for (const g of missing) await save("shop", newId(), { text: g.name.slice(0, 80), done: false, created: Date.now(), by: u?.email || "", byName: (u?.displayName || "").split(" ")[0] }).catch(() => {}); this.textContent = "נוסף לרשימה"; }}) : null,
+el("h3",{style:"margin:6px 0 0;font-size:.95rem",text:"מצרכים"}), ...ingRows,
+(cur.steps || []).length ? el("h3",{style:"margin:6px 0 0;font-size:.95rem",text:"הכנה"}) : null,
+(cur.steps || []).length ? el("ol",{style:"margin:0;padding-inline-start:20px;display:grid;gap:6px"}, cur.steps.map(t => el("li",{text:t}))) : null,
+cur.note ? el("div",{class:"hint",text:cur.note}) : null,
+el("div",{class:"sheet-actions"}, el("div",{style:"display:flex;gap:8px"}, el("button",{class:"btn",type:"button",text:"עריכה",onclick:()=>{ $("#rv-overlay").hidden = true; openRcpAdd(cur); }})),
+el("button",{class:"btn danger",type:"button",text:"מחיקה",onclick:async function(){ if (!this.classList.contains("armed")){ this.classList.add("armed"); this.textContent = "לחצו שוב למחיקה"; return; } await removeDoc("recipes", cur.id); $("#rv-overlay").hidden = true; toast("המתכון נמחק"); }}))
+].filter(Boolean));
+$("#rv-overlay").hidden = false;
+}
+$("#rv-close").onclick = () => { $("#rv-overlay").hidden = true; };
+$("#rv-overlay").addEventListener("click", e => { if (e.target.id === "rv-overlay") $("#rv-overlay").hidden = true; });
+let rp = null, rpBusy = false, rpErr = "";
+const recipePrompt = () => `קיבלת מתכון (תמונה, PDF או טקסט, בעברית או באנגלית). חלץ אותו.
+החזר JSON בלבד: {"title": string|null, "servings": number|null, "time_min": number|null, "ingredients": [{"name": string, "qty": number|null, "unit": string, "staple": boolean}], "steps": [string], "note": string|null}
+כללים:
+- name: שם המרכיב בעברית, בלי כמות ובלי תיאור הכנה (למשל "ביצים", "קמח", "בצל").
+- qty: מספר (שבר כעשרוני), או null אם לא צוין. unit: יחידה כמו "כוס", "כף", "גרם", "יח׳", או מחרוזת ריקה.
+- staple: true רק למים, מלח ופלפל.
+- steps: צעדי ההכנה בקצרה ובסדר, בעברית.
+- אם אין מתכון: {"title": null, "ingredients": [], "steps": []}.`;
+function openRcpAdd(existing){
+rp = existing ? { ...existing } : null; rpBusy = false; rpErr = "";
+$("#rp-title").textContent = existing ? "עריכת מתכון" : "הוספת מתכון";
+$("#rp-overlay").hidden = false; renderRp();
+}
+function closeRp(){ if (rpBusy) return; $("#rp-overlay").hidden = true; rp = null; }
+function renderRp(){
+const body = $("#rp-body");
+if (rpBusy){ body.replaceChildren(el("div",{class:"scan-result"}, el("span",{class:"spinner","aria-hidden":"true"}), "קורא את המתכון… זה לוקח כמה שניות")); return; }
+if (!rp){
+const ta = el("textarea",{rows:"4",placeholder:"או הדביקו כאן מתכון מוואטסאפ או מאתר",style:"width:100%;border:1px solid var(--line);border-radius:10px;padding:8px;font:inherit;background:var(--bg);color:inherit","aria-label":"טקסט מתכון"});
+body.replaceChildren(...[rpErr ? el("div",{class:"notice err",text:rpErr}) : null,
+el("div",{class:"scan-drop"}, el("strong",{text:"צלמו מתכון או בחרו קובץ"}), el("div",{class:"filters",style:"justify-content:center"}, el("label",{class:"btn primary",for:"rp-cam",text:"צילום מתכון"}), el("label",{class:"btn",for:"rp-file",text:"PDF או צילום מסך"}))),
+ta, el("button",{class:"btn",type:"button",text:"קריאת המתכון מהטקסט",onclick:()=>{ if (ta.value.trim().length < 15){ toast("הדביקו מתכון"); return; } processRecipe(null, ta.value.trim().slice(0, 8000)); }}),
+el("button",{class:"btn ghost",type:"button",text:"הוספה ידנית",onclick:()=>{ rp = { title: "", servings: "", time_min: "", ingredients: [], steps: [], note: "", source: "manual" }; renderRp(); }}),
+el("div",{class:"sheet-actions"}, el("button",{class:"btn ghost",type:"button",text:"סגירה",onclick:closeRp}))].filter(Boolean));
+return;
+}
+const f = (id, label, node) => el("div",{class:"field"}, el("label",{for:id,text:label}), node);
+const box = "width:100%;border:1px solid var(--line);border-radius:10px;padding:8px;font:inherit;background:var(--bg);color:inherit";
+const title = el("input",{id:"rp-t",value:rp.title || "",maxlength:"80"}); title.oninput = () => { rp.title = title.value; };
+const time = el("input",{id:"rp-m",type:"number",min:"0",inputmode:"numeric",value:rp.time_min === "" || rp.time_min == null ? "" : String(rp.time_min)}); time.oninput = () => { rp.time_min = time.value; };
+const serv = el("input",{id:"rp-s",type:"number",min:"0",inputmode:"numeric",value:rp.servings === "" || rp.servings == null ? "" : String(rp.servings)}); serv.oninput = () => { rp.servings = serv.value; };
+const ings = el("textarea",{id:"rp-i",rows:"7",style:box}); ings.value = (rp.ingredients || []).map(ingLine).join("\n"); ings.oninput = () => { rp._ings = ings.value; };
+const steps = el("textarea",{id:"rp-st",rows:"6",style:box}); steps.value = (rp.steps || []).join("\n"); steps.oninput = () => { rp._steps = steps.value; };
+body.replaceChildren(...[rpErr ? el("div",{class:"notice err",text:rpErr}) : null,
+f("rp-t","שם המתכון",title), el("div",{class:"grid2"}, f("rp-m","זמן (דקות)",time), f("rp-s","מנות",serv)),
+f("rp-i","מצרכים, אחד בכל שורה (למשל: 2 כוסות קמח)",ings), f("rp-st","הכנה, צעד בכל שורה",steps),
+el("div",{class:"sheet-actions"}, el("div",{style:"display:flex;gap:8px"}, el("button",{class:"btn primary",type:"button",text:"שמירה",onclick:saveRp}), el("button",{class:"btn ghost",type:"button",text:"ביטול",onclick:closeRp})))].filter(Boolean));
+}
+async function saveRp(){
+const title = String(rp.title || "").trim(); if (!title){ toast("חסר שם למתכון"); return; }
+const ingText = rp._ings != null ? rp._ings : (rp.ingredients || []).map(ingLine).join("\n");
+const stepText = rp._steps != null ? rp._steps : (rp.steps || []).join("\n");
+const ingredients = ingText.split("\n").map(parseIngLine).filter(Boolean).slice(0, 60);
+if (!ingredients.length){ toast("חסרים מצרכים"); return; }
+const data = { title: title.slice(0, 80), servings: Number(rp.servings) > 0 ? Number(rp.servings) : null, time_min: Number(rp.time_min) > 0 ? Number(rp.time_min) : null, ingredients, steps: stepText.split("\n").map(t => t.trim()).filter(Boolean).slice(0, 40), note: String(rp.note || "").slice(0, 200), links: rp.links || {}, source: rp.source || "manual", created: rp.created || Date.now(), updated: Date.now(), by: rp.by || auth.currentUser?.email || "" };
+try { await putDoc("recipes", rp.id || newId(), data); } catch(e){ toast("השמירה נכשלה. ייתכן שצריך לעדכן את חוקי האבטחה"); return; }
+ui.tab = "rcp"; closeRp(); render(); toast("המתכון נשמר");
+}
+async function processRecipe(file, text){
+rpBusy = true; rpErr = ""; rp = null; renderRp();
+try {
+const res = file ? await readReceipt(await fileToPart(file), recipePrompt()) : await readReceipt(null, recipePrompt() + "\n\nהמתכון:\n" + text);
+if (!res || (!res.title && !(res.ingredients || []).length)) throw { code: "no-recipe" };
+const ingredients = (Array.isArray(res.ingredients) ? res.ingredients : []).map(g => g && g.name ? { name: String(g.name).slice(0, 60), qty: Number(g.qty) > 0 ? Math.round(Number(g.qty) * 100) / 100 : null, unit: String(g.unit || "").slice(0, 12), staple: !!g.staple || STAPLES.includes(rnorm(g.name)) } : null).filter(Boolean);
+rp = { title: String(res.title || "").slice(0, 80), servings: res.servings || "", time_min: res.time_min || "", ingredients, steps: (Array.isArray(res.steps) ? res.steps : []).map(t => String(t)).slice(0, 40), note: res.note ? String(res.note).slice(0, 200) : "", source: file ? "scan" : "text" };
+rpBusy = false; renderRp();
+} catch(e){ rpBusy = false; rp = null; rpErr = e && e.code === "no-recipe" ? "לא זיהיתי מתכון. נסו תמונה חדה יותר או הדביקו את הטקסט." : (e && e.code === "demo" ? "קריאת מתכונים לא זמינה במצב ההדגמה. אפשר להוסיף ידנית." : errText(e)); renderRp(); }
+}
+$("#rp-cam").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) processRecipe(f); });
+$("#rp-file").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) processRecipe(f); });
+$("#rp-overlay").addEventListener("click", e => { if (e.target.id === "rp-overlay") closeRp(); });
 /* ---------- cooking ideas ---------- */
 let ckBusy = false, ckPref = "";
 function cookInputs(){
@@ -1157,6 +1329,12 @@ if (!recipes.length){ body.replaceChildren(...[el("div",{class:"notice",text:"ל
 const arr = v => (Array.isArray(v) ? v : []).map(x => String(x)).filter(Boolean).slice(0, 12);
 const cards = recipes.map(r => {
 const missing = arr(r.missing), used = arr(r.uses_expiring), pan = arr(r.from_pantry), steps = arr(r.steps).slice(0, 8);
+const saveBtn = el("button",{class:"btn ghost",type:"button",text:"שמירה בספר המתכונים",onclick:async function(){
+this.disabled = true;
+const ingredients = [...used, ...pan, ...missing].map(n => ({ name: n.slice(0, 60), qty: null, unit: "", staple: STAPLES.includes(rnorm(n)) }));
+try { await putDoc("recipes", newId(), { title: String(r.title || "מתכון").slice(0, 80), servings: null, time_min: Number(r.time_min) > 0 ? Number(r.time_min) : null, ingredients, steps: steps.slice(0, 40), note: "הוצע על ידי בינה מלאכותית", links: {}, source: "ai", created: Date.now(), updated: Date.now(), by: auth.currentUser?.email || "" }); this.textContent = "נשמר"; toast("נשמר בספר המתכונים"); }
+catch { this.disabled = false; toast("השמירה נכשלה. ייתכן שצריך לעדכן את חוקי האבטחה"); }
+}});
 const add = missing.length ? el("button",{class:"btn",type:"button",text:"הוספת החסר לרשימת הקניות",onclick:async function(){
 this.disabled = true; const u = auth.currentUser;
 for (const m of missing) await save("shop", newId(), { text: m.slice(0, 80), done: false, created: Date.now(), by: u?.email || "", byName: (u?.displayName || "").split(" ")[0] }).catch(() => {});
@@ -1168,7 +1346,7 @@ used.length ? el("div",{class:"meta"}, el("span",{text:"מנצל: "}), used.map(
 pan.length ? el("div",{class:"hint",text:"מהמלאי: " + pan.join(", ")}) : null,
 missing.length ? el("div",{class:"hint",text:"חסר: " + missing.join(", ")}) : null,
 steps.length ? el("ol",{style:"margin:0;padding-inline-start:20px;display:grid;gap:4px"}, steps.map(t => el("li",{text:t}))) : null,
-add);
+add, saveBtn);
 });
 body.replaceChildren(...[...cards, el("button",{class:"btn ghost",type:"button",text:"רעיונות אחרים",onclick:()=>renderCook()}), el("p",{class:"hint",text:"הרעיונות נוצרו על ידי בינה מלאכותית ואינם בהכרח מדויקים. בדקו שהמוצרים טריים ובטוחים לאכילה."})].filter(Boolean));
 }
@@ -1389,6 +1567,11 @@ const rc1 = (o, store, total, category, note = "") => ({ id: newId(), store, dat
 receipts.push(rc1(-2,"שופרסל דיל",286.4,"מזון וסופר"), rc1(-5,"סונול",190,"דלק ורכב"), rc1(-9,"סופר-פארם",162.9,"בריאות"), rc1(-12,"קפה גרג",58,"מסעדות וקפה"), rc1(-16,"רמי לוי",412.7,"מזון וסופר"), rc1(-23,"הום סנטר",249,"בית ותחזוקה","ברז ומברשות"),
 rc1(-33,"שופרסל דיל",301.2,"מזון וסופר"), rc1(-38,"פז",175,"דלק ורכב"), rc1(-44,"קסטרו",329,"ביגוד והנעלה"), rc1(-52,"רמי לוי",380.5,"מזון וסופר"),
 rc1(-64,"שופרסל דיל",268,"מזון וסופר"), rc1(-70,"סונול",205,"דלק ורכב"), rc1(-77,"איקאה",540,"בית ותחזוקה"), rc1(-85,"רמי לוי",351.3,"מזון וסופר"));
+const rcpD = (title, time, ings, steps) => ({ id: newId(), title, time_min: time, servings: 4, ingredients: ings.map(([name, qty, unit]) => ({ name, qty, unit, staple: STAPLES.includes(name) })), steps, note: "", links: {}, source: "demo", created: Date.now(), updated: Date.now() });
+recipes.push(
+rcpD("שקשוקה", 25, [["ביצים",4,"יח׳"],["עגבניות",4,"יח׳"],["רסק עגבניות",1,"יח׳"],["בצל",1,"יח׳"],["מלח",null,""]], ["מטגנים בצל בשמן.","מוסיפים עגבניות ורסק ומבשלים 10 דקות.","יוצרים גומחות ושוברים ביצים. מכסים ומבשלים עד שהביצים מוכנות."]),
+rcpD("פסטה ברוטב עגבניות", 20, [["פסטה פנה",300,"גרם"],["רסק עגבניות",2,"יח׳"],["שמן זית",2,"כף"],["שום",3,"שן"],["מלח",null,""]], ["מבשלים את הפסטה.","מטגנים שום בשמן זית ומוסיפים רסק.","מערבבים את הפסטה ברוטב."]),
+rcpD("עוגת תפוזים", 60, [["קמח לבן",2,"כוס"],["ביצים",3,"יח׳"],["סוכר",1,"כוס"],["תפוזים",2,"יח׳"],["אבקת אפייה",1,"כפית"]], ["מערבבים את כל החומרים.","יוצקים לתבנית.","אופים 40 דקות ב־180 מעלות."]));
 mode = "db"; gate.hidden = true; $("#app").hidden = false; $("#fab-bar").hidden = false;
 $("#app").prepend(el("div",{class:"notice",style:"margin:8px 0"}, el("span",{text:"מצב הדגמה: הנתונים לדוגמה ולא נשמרים. קריאת קבלות אוטומטית לא פעילה כאן."})));
 const out = $("#logout-btn"); out.textContent = "יציאה מההדגמה"; out.onclick = () => { location.href = location.pathname; };
@@ -1397,7 +1580,7 @@ render();
 if (DEMO) startDemo(); else {
 getRedirectResult(auth).catch(() => {});
 onAuthStateChanged(auth, user => {
-unsubs.forEach(u => u()); unsubs = []; items = []; extras = []; receipts = []; rcptErr = false;
+unsubs.forEach(u => u()); unsubs = []; items = []; extras = []; receipts = []; rcptErr = false; recipes = []; rcpErr = false;
 if (!user){ showGate("ניהול המלאי של הבית, משותף לכל בני הבית.", { login: true }); return; }
 const a = $("#avatar"); if (user.photoURL){ a.src = user.photoURL; a.hidden = false; } else a.hidden = true;
 a.title = user.email || "";
@@ -1407,6 +1590,7 @@ const denied = () => { unsubs.forEach(u => u()); unsubs = []; showGate(`לחשב
 const onErr = e => { if (e && e.code === "permission-denied") denied(); else { mode = "db"; render(); toast("בעיה בטעינת הנתונים"); } };
 const ready = k => { seen[k] = true; if (seen.items && seen.shop){ const first = mode !== "db"; mode = "db"; if (first) setTimeout(handleShared, 300); } };
 unsubs.push(onSnapshot(collection(fs, "items"), snap => { items = snap.docs.map(d => ({ id: d.id, ...d.data() })); ready("items"); render(); }, onErr));
+unsubs.push(onSnapshot(collection(fs, "recipes"), snap => { recipes = snap.docs.map(d => ({ id: d.id, ...d.data() })); rcpErr = false; render(); }, e => { rcpErr = true; if (ui.tab === "rcp") render(); }));
 unsubs.push(onSnapshot(collection(fs, "receipts"), snap => { receipts = snap.docs.map(d => ({ id: d.id, ...d.data() })); rcptErr = false; if (ui.tab === "rcpt") render(); }, e => { rcptErr = true; if (ui.tab === "rcpt") render(); }));
 let shopFirst = true, shopNew = [], shopT;
 const announce = () => {
