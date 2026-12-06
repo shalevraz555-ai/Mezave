@@ -400,6 +400,13 @@ body.ro .row .btn.ghost{display:none!important}
 </div>
 </div>
 <div id="pt-pop" hidden></div>
+<div class="overlay" id="an-overlay" hidden dir="rtl" lang="he">
+<div class="sheet" role="dialog" aria-labelledby="an-title">
+<h2 id="an-title">מה אנחנו קונים</h2>
+<div id="an-body" style="display:grid;gap:12px"></div>
+<div class="sheet-actions"><button class="btn ghost" type="button" id="an-close">סגירה</button></div>
+</div>
+</div>
 <div class="overlay" id="pt-overlay" hidden dir="rtl" lang="he">
 <div class="sheet" role="dialog" aria-labelledby="pt-title">
 <h2 id="pt-title">🏆 תחרות הבית</h2>
@@ -1027,7 +1034,7 @@ console.error(err);
 let msg = String((err && (err.message || err.code)) || err || "").slice(0, 200);
 let ac = "אתחול App Check: " + (acErr ? "נכשל (" + acErr.slice(0,120) + ")" : appCheck ? "הצליח" : "לא בוצע");
 if (appCheck){ try { const t = await acMod.getToken(appCheck, false); ac += " · טוקן: " + (t && t.token ? "התקבל" : "ריק"); } catch(e2){ ac += " · טוקן נכשל: " + String((e2 && (e2.code || e2.message)) || e2).slice(0,160); } }
-msg += " | " + ac + " | גרסה 28";
+msg += " | " + ac + " | גרסה 29";
 st.replaceChildren(el("div",{class:"scan-result err"}, el("strong",{text:errText(err)}), msg ? el("small",{text:msg}) : null));
 $("#rc-start").hidden = false;
 } finally { rcBusy = false; }
@@ -1588,7 +1595,7 @@ el("span",{text:new Date(+m.slice(0,4), +m.slice(5) - 1, 1).toLocaleDateString("
 const rows = inM.length ? el("div",{class:"list"}, inM.map(r => el("button",{type:"button",class:"shop-row",style:"width:100%;text-align:start;background:none;border-inline:0;border-bottom:0;font:inherit;color:inherit",onclick:()=>openGeneral(r)},
 el("div",{class:"grow"}, el("div",{style:"font-weight:700",text:r.store || "ללא שם חנות"}), el("div",{class:"meta"}, el("span",{text:r.date ? fmtDate(r.date) : ""}), el("span",{class:"pill ok",text:r.category || "אחר"}), r.img ? el("span",{class:"pill ok",text:"יש תמונה"}) : null)),
 el("b",{text:money(Number(r.total) || 0)})))) : el("div",{class:"list"}, el("div",{class:"empty",text:"אין קבלות בחודש הזה."}));
-host.replaceChildren(...[el("button",{class:"btn primary wr",type:"button",text:"+ הוספת קבלה",onclick:()=>openGeneral()}), el("button",{class:"btn",type:"button",text:"🧾 יומן קניות",onclick:()=>openLog()}), nav, summary, budgetCard(rMonth), catBars, storeLine, rows, trend].filter(Boolean));
+host.replaceChildren(...[el("button",{class:"btn primary wr",type:"button",text:"+ הוספת קבלה",onclick:()=>openGeneral()}), el("button",{class:"btn",type:"button",text:"🧾 יומן קניות",onclick:()=>openLog()}), el("button",{class:"btn",type:"button",text:"📊 מה אנחנו קונים",onclick:()=>openAnalysis()}), nav, summary, budgetCard(rMonth), catBars, storeLine, rows, trend].filter(Boolean));
 }
 function thumbOf(file){
 return loadImage(file).then(({ img, url }) => { let out = ""; for (const [side, q] of [[900, .6], [700, .5], [520, .45]]){ out = toCanvas(img, side, false).toDataURL("image/jpeg", q); if (out.length < 420000) break; } URL.revokeObjectURL(url); return out.length < 480000 ? out : ""; }).catch(() => "");
@@ -1794,6 +1801,12 @@ const t = getTrip();
 if (t) stChecked = new Set(t.checked || []);
 if (first) tripSeen = t ? t.started : 0;
 else snap.docChanges().forEach(ch => {
+const d0 = ch.doc.data();
+if (ch.type === "added" && !ch.doc.metadata.hasPendingWrites && d0.act === "cheer" && isMe(d0.email) && !isMe(d0.from)){
+const msg = "👏 " + ptName(String(d0.from || "").toLowerCase()) + " שלח/ה לך תודה! +1 נקודה"; toast(msg, 7000);
+try { if ("Notification" in window && Notification.permission === "granted" && document.hidden && navigator.serviceWorker) navigator.serviceWorker.ready.then(r => r.showNotification("המזווה שלי", { body: msg, icon: "icon-192.png", tag: "cheer" })); } catch {}
+return;
+}
 if (ch.doc.id !== "trip" || ch.doc.metadata.hasPendingWrites) return;
 const d = ch.doc.data();
 if (String(d.by || "").toLowerCase() === String(user.email || "").toLowerCase()) { tripSeen = d.active ? d.started : 0; return; }
@@ -2024,20 +2037,44 @@ const sumPts = (email, f) => ptEvents().filter(e => e.email.toLowerCase() === em
 function ptName(email){
 if (isMe(email)) return (auth.currentUser?.displayName || "").split(" ")[0] || "אני";
 if (email === "shlomitraz5@gmail.com") return "שלומית";
-const e = ptEvents().filter(x => x.email.toLowerCase() === email).sort((a, b) => b.ts - a.ts)[0];
+const e = ptEvents().filter(x => x.email.toLowerCase() === email && x.act !== "cheer" && x.act !== "chal" || false).sort((a, b) => b.ts - a.ts)[0];
 return (e && e.name) || (email === "shalevraz555@gmail.com" ? "שלו" : "בן/בת הבית");
 }
 function ptPop(txt){ const p = $("#pt-pop"); p.hidden = true; p.textContent = txt; void p.offsetWidth; p.hidden = false; clearTimeout(ptPop.t); ptPop.t = setTimeout(() => { p.hidden = true; }, 1800); }
+const CHALS = [["expiry", 5, 10, "להשלים תוקף ל-5 מוצרים"], ["cook", 2, 10, "לבשל 2 מתכונים"], ["store", 2, 10, "לצאת ל-2 קניות במצב בסופר"], ["shopadd", 10, 8, "להוסיף 10 פריטים לרשימת הקניות"], ["newitem", 5, 8, "להוסיף 5 מוצרים חדשים למלאי"], ["receipt", 2, 12, "לסרוק 2 קבלות סופר"], ["recipe", 1, 8, "להוסיף מתכון חדש"], ["count", 1, 10, "לעשות ספירת מלאי"]];
+function weekChals(wk){ let h = 0; for (const c of wk) h = (h * 31 + c.charCodeAt(0)) >>> 0; return [h % CHALS.length, (h + 3) % CHALS.length].map(i => ({ i, def: CHALS[i] })); }
+const emailKey = e => String(e).toLowerCase().replace(/[^a-z0-9]/g, "_");
+const chalCount = (email, act, wk) => ptEvents().filter(e => e.email.toLowerCase() === email && e.act === act && ptWeek(e.day) === wk).length;
+const partnerEmail = () => DEMO ? "shlomitraz5@gmail.com" : (HOUSE.find(e => !isMe(e)) || "");
+const treatsOf = email => ((metas.find(x => x.id === "treats_" + emailKey(email)) || {}).items) || [];
+function treatFor(email, wk){ const t = treatsOf(email); if (!t.length) return ""; let h = 0; for (const c of wk) h = (h * 31 + c.charCodeAt(0)) >>> 0; return t[h % t.length]; }
 function award(act, n){
 const d = PTS[act]; if (!d || !auth.currentUser) return;
-const email = meEmail(), today = todayStr();
+const email = meEmail(), today = todayStr(), name = (auth.currentUser.displayName || "").split(" ")[0];
 if (ptEvents().filter(e => e.email.toLowerCase() === email && e.day === today && e.act === act).length >= d[2]) return;
 const pts = act === "store" ? 5 + Math.min(Number(n) || 0, 10) : d[0];
 const wk = ptWeek(today), before = sumPts(email, e => ptWeek(e.day) === wk);
-putDoc("meta", "pt_" + newId(), { kind: "pt", email, name: (auth.currentUser.displayName || "").split(" ")[0], act, pts, ts: Date.now(), day: today }).catch(() => {});
-ptPop("+" + pts + " ⭐");
-if (before < WEEK_GOAL && before + pts >= WEEK_GOAL) setTimeout(() => toast("🎁 הגעת ליעד השבועי! מגיע לך פינוק", 6000), 1200);
+putDoc("meta", "pt_" + newId(), { kind: "pt", email, name, act, pts, ts: Date.now(), day: today }).catch(() => {});
+let total = pts, notes = [];
+for (const { i, def } of weekChals(wk)){
+if (def[0] !== act) continue;
+const id = `pt_ch_${wk}_${i}_${emailKey(email)}`;
+if (metas.some(x => x.id === id) || chalCount(email, act, wk) + 1 < def[1]) continue;
+putDoc("meta", id, { kind: "pt", email, name, act: "chal", pts: def[2], ts: Date.now(), day: today, note: def[3] }).catch(() => {});
+total += def[2]; notes.push(`🎯 סיימת אתגר: ${def[3]} (+${def[2]})`);
 }
+ptPop("+" + total + " ⭐");
+notes.forEach((t, k) => setTimeout(() => toast(t, 6000), 1200 + k * 200));
+if (before < WEEK_GOAL && before + total >= WEEK_GOAL){ const tr = treatFor(email, wk); setTimeout(() => toast("🎁 הגעת ליעד השבועי! " + (tr ? "הפינוק שלך: " + tr : "מגיע לך פינוק"), 8000), 2600); }
+}
+function sendCheer(){
+const to = partnerEmail(), me = meEmail(), today = todayStr(); if (!to) return;
+if (ptEvents().filter(e => e.act === "cheer" && String(e.from || "").toLowerCase() === me && e.day === today).length >= 3) return toast("שלוש תודות ביום זה המקסימום 😊");
+putDoc("meta", "pt_" + newId(), { kind: "pt", email: to, from: me, name: (auth.currentUser?.displayName || "").split(" ")[0], act: "cheer", pts: 1, ts: Date.now(), day: today }).catch(() => {});
+toast("👏 התודה נשלחה ל" + ptName(to));
+setTimeout(openPoints, 150);
+}
+async function saveTreats(items){ await save("meta", "treats_" + emailKey(meEmail()), { kind: "treats", email: meEmail(), items, updated: Date.now() }).catch(() => {}); if (DEMO) openPoints(); }
 function seedDemoPoints(){
 if (!DEMO || metas.some(x => x.kind === "pt")) return;
 const t = new Date(); const day = off => { const x = new Date(t); x.setDate(x.getDate() - off); return ymdOf(x); };
@@ -2061,14 +2098,47 @@ const recent = ptEvents().sort((a, b) => b.ts - a.ts).slice(0, 8);
 $("#pt-body").replaceChildren(
 el("div",{class:"pt-card"}, el("b",{text:"החודש" + (lead ? " · 👑 " + ptName(lead) + " מוביל/ה" : "")}), ...rowsFor(x => x.day.startsWith(ym), mMax), lastMonthTxt ? el("div",{class:"hint",text:lastMonthTxt}) : null, el("div",{class:"hint",text:"הנקודות מתאפסות בתחילת כל חודש"})),
 el("div",{class:"pt-card"}, el("b",{text:`השבוע · יעד לפינוק: ${WEEK_GOAL} נקודות`}), ...rowsFor(x => ptWeek(x.day) === wk, WEEK_GOAL, WEEK_GOAL), lastWeekTxt ? el("div",{class:"hint",text:lastWeekTxt}) : null, el("div",{class:"hint",text:"השבוע מתחיל ביום ראשון. מי שהגיע ליעד מפנק את עצמו בסוף השבוע 🎁"})),
-el("div",{class:"pt-card"}, el("b",{text:"פעולות אחרונות"}), ...(recent.length ? recent.map(e => el("div",{class:"hint",text:`${ptName(e.email.toLowerCase())} · +${e.pts} · ${(PTS[e.act] || [0, e.act])[1].replace(/ \(.*\)/, "")} · ${new Date(e.ts).toLocaleString("he-IL", { weekday: "short", hour: "2-digit", minute: "2-digit" })}`})) : [el("div",{class:"hint",text:"עוד אין פעולות. מוסיפים פריט וזה מתחיל!"})])),
-el("details",{class:"pt-card"}, el("summary",{style:"font-weight:700",text:"כמה נקודות מקבלים?"}), ...Object.values(PTS).map(v => el("div",{class:"hint",text:`${v[1]}: ${v[0]}` + (v[2] ? ` (עד ${v[2]} ביום)` : "")}))));
+el("div",{class:"pt-card"}, el("b",{text:"🎯 אתגרי השבוע"}), ...weekChals(wk).map(({ i, def }) => el("div",{style:"display:grid;gap:3px"}, el("div",{style:"font-weight:600",text:`${def[3]} · בונוס ${def[2]} נק׳`}), ...people.map(e => { const c = chalCount(e, def[0], wk); return el("div",{class:"hint",text:`${ptName(e)}: ${Math.min(c, def[1])}/${def[1]}${c >= def[1] ? " ✓" : ""}`}); })))),
+el("div",{class:"pt-card"}, el("b",{text:"🎁 הפינוק שלי"}), (() => { const mine = treatsOf(meEmail()); const inp = el("input",{placeholder:"למשל: סרט, קפה בחוץ, ארוחה טובה",maxlength:"40",style:"flex:1;min-width:0"}); const add = () => { const v = inp.value.trim(); if (!v || mine.length >= 12) return; saveTreats([...mine, v]); }; inp.addEventListener("keydown", ev => { if (ev.key === "Enter"){ ev.preventDefault(); add(); } }); return el("div",{style:"display:grid;gap:8px"}, ...mine.map((t, k) => el("div",{style:"display:flex;justify-content:space-between;align-items:center"}, el("span",{text:t}), el("button",{class:"btn ghost",type:"button","aria-label":"מחיקה",text:"✕",onclick:()=>saveTreats(mine.filter((_, j) => j !== k))}))), el("div",{style:"display:flex;gap:8px"}, inp, el("button",{class:"btn",type:"button",text:"הוספה",onclick:add}))); })(),
+(() => { const pe = partnerEmail(), pt = pe ? treatsOf(pe) : []; return pt.length ? el("div",{class:"hint",text:`הפינוקים של ${ptName(pe)}: ${pt.join(", ")}`}) : null; })(),
+el("div",{class:"hint",text:"כשתגיעו ליעד השבועי, האפליקציה תבחר לכם פינוק מהרשימה"})),
+partnerEmail() ? el("button",{class:"btn",type:"button",text:`👏 שליחת תודה ל${ptName(partnerEmail())} (+1 נקודה)`,onclick:sendCheer}) : null,
+el("div",{class:"pt-card"}, el("b",{text:"פעולות אחרונות"}), ...(recent.length ? recent.map(e => el("div",{class:"hint",text:`${e.act === "cheer" ? ptName(String(e.from || "").toLowerCase()) + " שלח/ה תודה ל" + ptName(e.email.toLowerCase()) : ptName(e.email.toLowerCase()) + " · +" + e.pts + " · " + (e.act === "chal" ? "אתגר: " + (e.note || "") : (PTS[e.act] || [0, e.act])[1].replace(/ \(.*\)/, ""))} · ${new Date(e.ts).toLocaleString("he-IL", { weekday: "short", hour: "2-digit", minute: "2-digit" })}`})) : [el("div",{class:"hint",text:"עוד אין פעולות. מוסיפים פריט וזה מתחיל!"})])),
+el("details",{class:"pt-card"}, el("summary",{style:"font-weight:700",text:"כמה נקודות מקבלים?"}), el("div",{class:"hint",text:"תודה מבן/בת הזוג: 1 (עד 3 ביום) · אתגר שבועי: 8–12 בונוס"}), ...Object.values(PTS).map(v => el("div",{class:"hint",text:`${v[1]}: ${v[0]}` + (v[2] ? ` (עד ${v[2]} ביום)` : "")}))));
 $("#pt-overlay").hidden = false;
 if (!DEMO){ const cut = ymdOf(new Date(Date.now() - 70 * 86400000)); ptEvents().filter(e => e.day < cut).slice(0, 40).forEach(e => deleteDoc(doc(fs, "meta", e.id)).catch(() => {})); }
 }
 $("#pt-btn").onclick = openPoints;
 $("#pt-close").onclick = () => { $("#pt-overlay").hidden = true; };
 $("#pt-overlay").addEventListener("click", e => { if (e.target.id === "pt-overlay") $("#pt-overlay").hidden = true; });
+
+/* ---------- what we buy most ---------- */
+function openAnalysis(){
+const cut = ymdOf(new Date(Date.now() - 90 * 86400000));
+const rows = items.map(it => {
+const pr = (it.prices || []).filter(e => e.d && e.d >= cut && e.p > 0);
+if (!pr.length) return null;
+const spend = pr.reduce((a, e) => a + e.p, 0), units = pr.reduce((a, e) => a + (e.q > 0 ? e.q : 1), 0);
+const c = cheapInfo(it), avg = spend / units;
+const sv = c && avg > c.best[1] ? Math.round((avg - c.best[1]) * units * 100) / 100 : 0;
+return { it, n: pr.length, spend, units, avg, c, sv };
+}).filter(Boolean);
+const body = $("#an-body");
+if (!rows.length){ body.replaceChildren(el("div",{class:"hint",text:"עוד אין מספיק נתונים. אחרי כמה קבלות סופר שנסרקו, כאן יופיע מה קונים הכי הרבה ואיפה אפשר לחסוך."})); $("#an-overlay").hidden = false; return; }
+const top = [...rows].sort((a, b) => b.spend - a.spend).slice(0, 8), mx = top[0].spend;
+const freq = [...rows].sort((a, b) => b.n - a.n).slice(0, 5);
+const save5 = rows.filter(r => r.sv >= 2 && r.c && r.c.save >= 5).sort((a, b) => b.sv - a.sv).slice(0, 5);
+const totalSv = save5.reduce((a, r) => a + r.sv, 0);
+body.replaceChildren(...[
+el("div",{class:"hint",text:"ב-90 הימים האחרונים"}),
+el("div",{class:"pt-card"}, el("b",{text:"הכי הרבה כסף"}), ...top.map(r => el("div",{style:"display:grid;gap:3px"}, el("div",{style:"display:flex;justify-content:space-between;font-weight:600"}, el("span",{text:r.it.name}), el("span",{text:money(r.spend)})), el("div",{class:"pt-bar"}, el("i",{style:`width:${Math.round(r.spend / mx * 100)}%`})), el("div",{class:"hint",text:`${r.n} קניות · ממוצע ${money(r.avg)} ליחידה`})))),
+el("div",{class:"pt-card"}, el("b",{text:"הכי הרבה פעמים"}), ...freq.map(r => el("div",{style:"display:flex;justify-content:space-between"}, el("span",{text:r.it.name}), el("span",{class:"hint",text:r.n + " קניות"})))),
+save5.length ? el("div",{class:"pt-card"}, el("b",{text:`💡 אפשר לחסוך בערך ${money(totalSv)}`}), ...save5.map(r => el("div",{class:"hint",text:`${r.it.name}: זול ב${r.c.best[0]} (${money(r.c.best[1])} ליחידה) לעומת ממוצע ${money(r.avg)} שקניתם. חיסכון אפשרי ~${money(r.sv)}`}))) : el("div",{class:"hint",text:"לא נמצאו עדיין מוצרים שהם זולים משמעותית בחנות אחרת."})
+].filter(Boolean));
+$("#an-overlay").hidden = false;
+}
+$("#an-close").onclick = () => { $("#an-overlay").hidden = true; };
+$("#an-overlay").addEventListener("click", e => { if (e.target.id === "an-overlay") $("#an-overlay").hidden = true; });
 })();
 </script>
 </body>
