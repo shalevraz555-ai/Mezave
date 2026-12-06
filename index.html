@@ -136,6 +136,11 @@ select.sort{border:1px solid var(--line);background:var(--surface);border-radius
 @keyframes ptpop{0%{opacity:0;transform:translate(-50%,10px)}15%{opacity:1;transform:translate(-50%,0)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-14px)}}
 .pt-bar{background:var(--line);border-radius:999px;height:14px;overflow:hidden}.pt-bar i{display:block;height:100%;background:var(--accent)}
 .pt-card{background:var(--bg);border-radius:12px;padding:12px;display:grid;gap:8px}
+.talk{margin:8px 0 2px;background:var(--accent-soft);border-radius:18px;padding:10px 14px;display:flex;gap:10px;align-items:center;cursor:pointer;font-weight:600;line-height:1.4;min-height:44px}
+.talk .face{font-size:1.6rem;flex:none}
+.sp-title{font-size:1.6rem;font-weight:800}
+@keyframes spflash{0%{opacity:.2;transform:scale(.96)}100%{opacity:1;transform:scale(1)}}
+.sp-flash{animation:spflash .18s ease}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .field{display:grid;gap:4px;min-width:0}
 .field label{font-size:.85rem;font-weight:600;color:var(--muted)}
@@ -194,6 +199,7 @@ body.ro .row .btn.ghost{display:none!important}
 <button class="tab" role="tab" id="tab-rcp" aria-selected="false">מתכונים</button>
 </div>
 <div id="notice"></div>
+<div id="talk" class="talk" hidden role="button" tabindex="0" aria-label="הודעה מהמזווה, לחיצה להודעה אחרת"></div>
 <section id="view-stock" class="shelf">
 <div class="filters">
 <input class="search" id="q" type="search" placeholder="חיפוש מוצר…" aria-label="חיפוש מוצר">
@@ -400,6 +406,20 @@ body.ro .row .btn.ghost{display:none!important}
 </div>
 </div>
 <div id="pt-pop" hidden></div>
+<div class="overlay" id="sp-overlay" hidden dir="rtl" lang="he">
+<div class="sheet" role="dialog" aria-labelledby="sp-title" style="text-align:center">
+<h2 id="sp-title">🎲 ארוחת הפתעה</h2>
+<div id="sp-body" style="display:grid;gap:12px;justify-items:center"></div>
+<div class="sheet-actions"><button class="btn ghost" type="button" id="sp-close">סגירה</button></div>
+</div>
+</div>
+<div class="overlay" id="rpt-overlay" hidden dir="rtl" lang="he">
+<div class="sheet" role="dialog" aria-labelledby="rpt-title">
+<h2 id="rpt-title">🧾 תעודת קנייה</h2>
+<div id="rpt-body" style="display:grid;gap:10px"></div>
+<div class="sheet-actions"><button class="btn primary" type="button" id="rpt-close">סגירה</button></div>
+</div>
+</div>
 <div class="overlay" id="an-overlay" hidden dir="rtl" lang="he">
 <div class="sheet" role="dialog" aria-labelledby="an-title">
 <h2 id="an-title">מה אנחנו קונים</h2>
@@ -552,7 +572,7 @@ render();
 /* ---------- render ---------- */
 function render(){
 document.body.dataset.tab = ui.tab;
-renderStats(); renderNotice();
+renderStats(); renderNotice(); renderTalk();
 $("#tab-stock").setAttribute("aria-selected", ui.tab === "stock");
 const shopCount = items.filter(needsBuying).length + extras.filter(x => !x.done).length;
 const shopTab = $("#tab-shop"); shopTab.replaceChildren(...["רשימת קניות", shopCount ? el("span",{class:"count",text:shopCount}) : null].filter(Boolean));
@@ -1034,7 +1054,7 @@ console.error(err);
 let msg = String((err && (err.message || err.code)) || err || "").slice(0, 200);
 let ac = "אתחול App Check: " + (acErr ? "נכשל (" + acErr.slice(0,120) + ")" : appCheck ? "הצליח" : "לא בוצע");
 if (appCheck){ try { const t = await acMod.getToken(appCheck, false); ac += " · טוקן: " + (t && t.token ? "התקבל" : "ריק"); } catch(e2){ ac += " · טוקן נכשל: " + String((e2 && (e2.code || e2.message)) || e2).slice(0,160); } }
-msg += " | " + ac + " | גרסה 29";
+msg += " | " + ac + " | גרסה 30";
 st.replaceChildren(el("div",{class:"scan-result err"}, el("strong",{text:errText(err)}), msg ? el("small",{text:msg}) : null));
 $("#rc-start").hidden = false;
 } finally { rcBusy = false; }
@@ -1088,6 +1108,14 @@ if (!aliasMap.has(l.choice)) aliasMap.set(l.choice, []);
 aliasMap.get(l.choice).push(norm(l.receipt_name));
 if (l.barcode) codeMap.set(l.choice, l.barcode);
 }
+const rpt = { deals: [], pricey: [], store: rs, date: rd, total: Number(rc.total) || 0 };
+for (const l of rc.lines){
+if (l.choice === "skip" || l.choice === "new" || !(Number(l.qty) > 0) || !(l.price > 0)) continue;
+const it0 = items.find(x => x.id === l.choice); const pr0 = ((it0 && it0.prices) || []).slice(-5).map(unitPrice).filter(v => v > 0);
+if (pr0.length < 2) continue;
+const avg0 = pr0.reduce((a, b) => a + b, 0) / pr0.length, now0 = unitPrice({ p: l.price, q: Number(l.qty) });
+if (now0 <= avg0 * 0.95) rpt.deals.push({ name: it0.name, now: now0, avg: avg0 }); else if (now0 >= avg0 * 1.1) rpt.pricey.push({ name: it0.name, now: now0, avg: avg0 });
+}
 let up = 0, cr = 0;
 for (const [id, q] of add){
 const it = items.find(x => x.id === id); if (!it) continue;
@@ -1125,6 +1153,7 @@ save("shop", x.id, { ...strip(x), done: true, updated: Date.now() }).catch(() =>
 } catch(e){ console.error("shop-cross", e); }
 btn.textContent = "עדכון המלאי";
 rcBusy = false; closeReceipt();
+if (up || cr) setTimeout(() => showReport({ ...rpt, n: up + cr }), 400);
 toast(up || cr ? `המלאי עודכן: ${up} מוצרים עודכנו, ${cr} נוספו${crossed ? `, ${crossed} סומנו ברשימת הקניות` : ""}` : "לא היה מה לעדכן", crossed ? 5000 : 0);
 };
 /* ---------- controls ---------- */
@@ -1254,7 +1283,8 @@ for (const e of picked){
 if (e.it) setQty(e.it, qtyOf(e.it) + e.qty);
 else if (e.x) save("shop", e.x.id, { ...strip(e.x), done: true, updated: Date.now() }).catch(() => {});
 }
-award("store", picked.length); endTrip(); toast(`${picked.length} מוצרים עודכנו במלאי וברשימה`, 3500); closeStore();
+const t0s = getTrip(), mins = t0s ? Math.round((Date.now() - (t0s.started || 0)) / 60000) : 0;
+award("store", picked.length); endTrip(); toast(`${picked.length} מוצרים עודכנו במלאי וברשימה` + (mins > 0 && mins < 300 ? ` · ${mins} דקות בסופר` : ""), 4500); closeStore();
 };
 /* ---------- stock count ---------- */
 let cnLoc = "מקרר", cnInputs = [];
@@ -1369,7 +1399,7 @@ el("div",{class:"grow"}, el("div",{style:"font-weight:700;font-size:1.05rem",tex
 el("div",{class:"meta"}, r.time_min ? el("span",{text:`${r.time_min} דקות`}) : null,
 s.count === 0 ? el("span",{class:"pill rp-have",text:"יש הכול"}) : el("span",{class:"pill rp-miss",text:`חסר ${s.count}: ${[...s.miss, ...s.part].slice(0,3).map(x => x.g.name).join(", ")}${s.count > 3 ? "…" : ""}`}))))))
 : el("div",{class:"list"}, el("div",{class:"empty",text: rows.length ? "אין מתכונים שמתאימים לסינון." : "עוד אין מתכונים. הוסיפו מתכון בצילום, בהדבקה או ידנית."}));
-host.replaceChildren(...[el("div",{class:"filters"}, el("button",{class:"btn primary wr",type:"button",text:"+ הוספת מתכון",onclick:()=>openRcpAdd()}), rows.length ? el("button",{class:"btn wr",id:"pl-btn",type:"button",text:"תכנון שבועי",onclick:openPlan}) : null), rows.length ? chips : null, list].filter(Boolean));
+host.replaceChildren(...[el("div",{class:"filters"}, el("button",{class:"btn primary wr",type:"button",text:"+ הוספת מתכון",onclick:()=>openRcpAdd()}), rows.length ? el("button",{class:"btn",type:"button",text:"🎲 תפתיעו אותי",onclick:openSurprise}) : null, rows.length ? el("button",{class:"btn wr",id:"pl-btn",type:"button",text:"תכנון שבועי",onclick:openPlan}) : null), rows.length ? chips : null, list].filter(Boolean));
 }
 let rvId = null, rvTarget = 0;
 function openRecipe(r){
@@ -2139,6 +2169,103 @@ $("#an-overlay").hidden = false;
 }
 $("#an-close").onclick = () => { $("#an-overlay").hidden = true; };
 $("#an-overlay").addEventListener("click", e => { if (e.target.id === "an-overlay") $("#an-overlay").hidden = true; });
+
+/* ---------- pantry talks ---------- */
+var talkOff = 0;
+function hashStr(t){ let h = 0; for (const c of String(t)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; }
+function dayWord(d){ return d <= 0 ? "היום" : d === 1 ? "מחר" : "עוד " + d + " ימים"; }
+function talkMessages(){
+const out = [], pick = (arr, k) => arr[hashStr(todayStr() + k) % arr.length];
+const live = items.filter(it => qtyOf(it) > 0 && !it.sample);
+const exp = live.filter(it => { const d = daysLeft(it.expiry); return d !== null && d < 0; });
+const soon = live.filter(it => { const d = daysLeft(it.expiry); return d !== null && d >= 0 && d <= 3; }).sort((a, b) => daysLeft(a.expiry) - daysLeft(b.expiry));
+const low = items.filter(needsBuying);
+const open = extras.filter(x => !x.done).length;
+if (exp.length){ const n = exp[0].name; out.push(pick([`${n} כבר פג תוקף. הוא ביקש שאגיד שהוא סולח לכם. כמעט.`, `${n} עבר את התאריך. אני לא שופט, אני רק מציין.`, `${n} פג. מישהו מוכן לערוך לו הלוויה צנועה?`], "e")); }
+if (soon.length){ const it = soon[0], n = it.name; out.push(pick([`${n} ${dayWord(daysLeft(it.expiry))}. אני מרגיש שהוא מתייאש.`, `${n} בספירה לאחור (${dayWord(daysLeft(it.expiry))}). אולי היום הוא היום שלו?`, `${n} מחכה שמישהו יזכור אותו. ${dayWord(daysLeft(it.expiry))} לפני שנגמר הזמן.`], "s")); }
+if (low.length){ const n = low[0].name; out.push(pick([`${n} על הקצה. אני מתחיל להיכנס ללחץ.`, `כמעט נגמר ${n}. מישהו מוסיף לרשימה?`], "l")); }
+if (open >= 8) out.push(`ברשימת הקניות יש ${open} פריטים. מישהו מרגיש מחויב?`);
+const miss = missingExp().length; if (miss >= 3) out.push(`יש ${miss} מוצרים בלי תאריך תוקף. אני לא ישן בלילות.`);
+const tr = getTrip(); if (tr && !isMe(tr.by)) out.push(`${tripWho(tr)} בסופר עכשיו. מישהו שלח רשימה?`);
+try {
+const people = DEMO ? [meEmail(), "shlomitraz5@gmail.com"] : HOUSE.slice(), wk = ptWeek(todayStr());
+const v = people.map(e => sumPts(e, x => ptWeek(x.day) === wk));
+if (Math.abs(v[0] - v[1]) >= 5){ const w = v[0] > v[1] ? 0 : 1; out.push(`בראש השבוע: ${ptName(people[w])} עם ${Math.abs(v[0] - v[1])} נקודות יותר. ${ptName(people[1 - w])}, הכל בסדר?`); }
+} catch {}
+if (!exp.length && !soon.length && !low.length) out.push("הכל רגוע במזווה. זה כמעט חשוד 🤔");
+out.push(pick(["אני רק עומד כאן ומחזיק אוכל. זו העבודה שלי.", "מישהו אמר ארוחת ערב?", "אם תפתחו אותי עוד פעם, אני אתחיל לחשוב שאתם מתגעגעים.", "היום בתפריט: משהו שלא יפוג השבוע."], "g"));
+return out;
+}
+function renderTalk(){
+const box = $("#talk"); if (!box) return;
+if (ui.tab !== "stock" || mode === "loading" || !items.length){ box.hidden = true; return; }
+const m = talkMessages(); if (!m.length){ box.hidden = true; return; }
+const idx = (hashStr(todayStr() + Math.floor(new Date().getHours() / 3)) + (talkOff || 0)) % m.length;
+box.replaceChildren(el("span",{class:"face",text:"🥫"}), el("span",{text:m[idx]}));
+box.hidden = false;
+}
+$("#talk").onclick = () => { talkOff = (talkOff || 0) + 1; renderTalk(); };
+$("#talk").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); talkOff++; renderTalk(); } });
+
+/* ---------- shopping report card ---------- */
+function showReport(r){
+const prevAll = receipts.filter(x => (x.source === "stock" || x.category === "מזון וסופר") && (x.date || "") < (r.date || "9999")).sort((a, b) => (b.date || "").localeCompare(a.date || "")).slice(0, 3).map(x => Number(x.total) || 0).filter(v => v > 0);
+const avg = prevAll.length ? prevAll.reduce((a, b) => a + b, 0) / prevAll.length : 0;
+const pct = avg > 0 && r.total > 0 ? Math.round((r.total - avg) / avg * 100) : null;
+let stars = 3;
+if (pct !== null && pct <= -5) stars++; if (pct !== null && pct >= 10) stars--;
+if (r.deals.length >= 3) stars++; if (r.pricey.length >= 3) stars--;
+stars = Math.max(1, Math.min(5, stars));
+const title = ["", "קנייה כואבת 😬", "קצת יקר הפעם", "קנייה סבירה", "קנייה מצוינת! 👏", "קנייה מושלמת! 🏆"][stars];
+const b = getBudget(), left = b ? b - (foodSpent((r.date || todayStr()).slice(0, 7)) + r.total) : 0;
+$("#rpt-body").replaceChildren(...[
+el("div",{style:"text-align:center;display:grid;gap:4px"}, el("div",{style:"font-size:1.8rem",text:"⭐".repeat(stars) + "☆".repeat(5 - stars)}), el("div",{style:"font-weight:800;font-size:1.2rem",text:title})),
+el("div",{class:"pt-card"}, el("div",{style:"display:flex;justify-content:space-between;font-weight:700"}, el("span",{text:r.store || "קנייה"}), el("span",{text:r.total > 0 ? money(r.total) : ""})), el("div",{class:"hint",text:`${r.n} מוצרים` + (r.date ? " · " + fmtDate(r.date) : "")}),
+pct !== null ? el("div",{class:pct > 0 ? "lg-up" : "lg-down",text:(pct > 0 ? "▲ " : "▼ ") + Math.abs(pct) + "% " + (pct > 0 ? "יותר" : "פחות") + " מהממוצע של הקניות הקודמות"}) : null,
+b && r.total > 0 ? el("div",{class:"hint",text:left >= 0 ? `נשאר בתקציב החודש: ${money(left)}` : `חריגה של ${money(-left)} מהתקציב החודשי`}) : null),
+r.deals.length ? el("div",{class:"pt-card"}, el("b",{text:`💰 ${r.deals.length} מוצרים זולים מהרגיל`}), ...r.deals.slice(0, 5).map(d => el("div",{class:"hint",text:`${d.name}: ${money(d.now)} במקום ${money(d.avg)} בממוצע`}))) : null,
+r.pricey.length ? el("div",{class:"pt-card"}, el("b",{text:`📈 ${r.pricey.length} מוצרים יקרים מהרגיל`}), ...r.pricey.slice(0, 5).map(d => el("div",{class:"hint",text:`${d.name}: ${money(d.now)} לעומת ${money(d.avg)} בממוצע`}))) : null
+].filter(Boolean));
+$("#rpt-overlay").hidden = false;
+}
+$("#rpt-close").onclick = () => { $("#rpt-overlay").hidden = true; };
+$("#rpt-overlay").addEventListener("click", e => { if (e.target.id === "rpt-overlay") $("#rpt-overlay").hidden = true; });
+
+/* ---------- surprise meal ---------- */
+let spLast = null, spBusy = false;
+function spPick(){
+const info = recipes.map(r => { const st = recipeStatus(r, 1); const exp = st.list.filter(x => x.it && (x.st === "have" || x.st === "part") && (() => { const d = daysLeft(x.it.expiry); return d !== null && d >= 0 && d <= 3; })()).map(x => x.it.name); return { r, st, exp }; });
+if (!info.length) return null;
+let pool = info.filter(x => x.st.count === 0);
+if (!pool.length) pool = info.filter(x => x.st.count <= 1);
+if (!pool.length){ const m = Math.min(...info.map(x => x.st.count)); pool = info.filter(x => x.st.count === m); }
+if (pool.length > 1) pool = pool.filter(x => x.r.id !== spLast);
+const bag = []; pool.forEach(x => { for (let k = 0; k < 1 + 2 * (x.exp.length ? 1 : 0); k++) bag.push(x); });
+return bag[Math.floor(Math.random() * bag.length)];
+}
+function openSurprise(){
+if (!recipes.length) return toast("עוד אין מתכונים");
+if (spBusy) return; spBusy = true;
+const body = $("#sp-body"), names = recipes.map(r => r.title || "מתכון");
+$("#sp-overlay").hidden = false;
+let k = 0; const tick = el("div",{class:"sp-title sp-flash",text:"🎲"}); body.replaceChildren(el("div",{class:"hint",text:"מערבבים את המתכונים…"}), tick);
+const h = setInterval(() => { tick.textContent = names[k++ % names.length]; tick.classList.remove("sp-flash"); void tick.offsetWidth; tick.classList.add("sp-flash"); }, 220);
+setTimeout(() => {
+clearInterval(h); spBusy = false;
+const w = spPick(); if (!w){ body.replaceChildren(el("div",{class:"hint",text:"אין מה להציע"})); return; }
+spLast = w.r.id;
+body.replaceChildren(...[
+el("div",{style:"font-size:2.4rem",text:"🎉"}),
+el("div",{class:"sp-title sp-flash",text:w.r.title || "מתכון"}),
+w.r.time_min ? el("div",{class:"hint",text:w.r.time_min + " דקות"}) : null,
+el("div",{class:"notice",style:"justify-content:center",text:w.st.count === 0 ? "יש לכם את כל המצרכים ✓" : (w.st.count === 1 ? "חסר מצרך אחד" : `חסרים ${w.st.count} מצרכים`)}),
+w.exp.length ? el("div",{class:"hint",text:"🔥 משתמש ב" + w.exp.slice(0, 3).join(", ") + " שעומד לפוג"}) : null,
+el("div",{style:"display:flex;gap:8px;flex-wrap:wrap;justify-content:center"}, el("button",{class:"btn primary",type:"button",text:"בואו נבשל!",onclick:()=>{ $("#sp-overlay").hidden = true; openRecipe(w.r); }}), el("button",{class:"btn",type:"button",text:"עוד אחד 🎲",onclick:openSurprise}))
+].filter(Boolean));
+}, 1500);
+}
+$("#sp-close").onclick = () => { $("#sp-overlay").hidden = true; };
+$("#sp-overlay").addEventListener("click", e => { if (e.target.id === "sp-overlay") $("#sp-overlay").hidden = true; });
 })();
 </script>
 </body>
