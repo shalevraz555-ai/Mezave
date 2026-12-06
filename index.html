@@ -132,6 +132,10 @@ select.sort{border:1px solid var(--line);background:var(--surface);border-radius
 .ck-tm{display:flex;gap:8px;flex-wrap:wrap}.ck-tm .btn{min-height:52px;font-size:1.05rem}
 .lg-row{background:var(--bg);border-radius:12px;padding:10px 12px;display:grid;gap:2px}
 .lg-up{color:#a4261a;font-weight:700}.lg-down{color:#1f7a4d;font-weight:700}
+#pt-pop{position:fixed;top:76px;left:50%;transform:translateX(-50%);background:#1f7a4d;color:#fff;border-radius:999px;padding:8px 18px;font-weight:800;font-size:1.1rem;z-index:40;box-shadow:0 4px 14px rgba(0,0,0,.25);animation:ptpop 1.7s ease forwards;pointer-events:none}
+@keyframes ptpop{0%{opacity:0;transform:translate(-50%,10px)}15%{opacity:1;transform:translate(-50%,0)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-14px)}}
+.pt-bar{background:var(--line);border-radius:999px;height:14px;overflow:hidden}.pt-bar i{display:block;height:100%;background:var(--accent)}
+.pt-card{background:var(--bg);border-radius:12px;padding:12px;display:grid;gap:8px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .field{display:grid;gap:4px;min-width:0}
 .field label{font-size:.85rem;font-weight:600;color:var(--muted)}
@@ -180,7 +184,7 @@ body.ro .row .btn.ghost{display:none!important}
 <h1>המזווה שלי</h1>
 <p class="sub" id="subline">מה יש בבית, מה עומד לפוג ומה צריך לקנות</p>
 </div>
-<div class="account"><img id="avatar" alt="" hidden referrerpolicy="no-referrer"><button class="btn ghost" id="sx-btn" type="button">מחירי מוצרים</button><button class="btn ghost" id="bk-btn" type="button" aria-label="גיבוי וייצוא">גיבוי</button><button class="btn ghost" id="logout-btn" type="button">יציאה</button></div>
+<div class="account"><img id="avatar" alt="" hidden referrerpolicy="no-referrer"><button class="btn ghost" id="pt-btn" type="button">🏆 נקודות</button><button class="btn ghost" id="sx-btn" type="button">מחירי מוצרים</button><button class="btn ghost" id="bk-btn" type="button" aria-label="גיבוי וייצוא">גיבוי</button><button class="btn ghost" id="logout-btn" type="button">יציאה</button></div>
 </header>
 <section class="stats" id="stats" aria-label="סיכום"></section>
 <div class="tabs" role="tablist">
@@ -393,6 +397,14 @@ body.ro .row .btn.ghost{display:none!important}
 <h2 id="lg-title">יומן קניות</h2>
 <div id="lg-body" style="display:grid;gap:10px"></div>
 <div class="sheet-actions"><button class="btn ghost" type="button" id="lg-close">סגירה</button></div>
+</div>
+</div>
+<div id="pt-pop" hidden></div>
+<div class="overlay" id="pt-overlay" hidden dir="rtl" lang="he">
+<div class="sheet" role="dialog" aria-labelledby="pt-title">
+<h2 id="pt-title">🏆 תחרות הבית</h2>
+<div id="pt-body" style="display:grid;gap:12px"></div>
+<div class="sheet-actions"><button class="btn ghost" type="button" id="pt-close">סגירה</button></div>
 </div>
 </div>
 <div class="overlay" id="bd-overlay" hidden dir="rtl" lang="he">
@@ -719,7 +731,7 @@ updated: Date.now(), created: prev?.created || Date.now(),
 const id = ui.editId || newId();
 pending.delete(id); clearTimeout(timers.get(id));
 closeSheet();
-try { await save("items", id, data); toast(prev ? "נשמר" : `${name} נוסף למזווה`); } catch {}
+try { await save("items", id, data); toast(prev ? "נשמר" : `${name} נוסף למזווה`); if (!prev) award("newitem"); else if (!prev.expiry && data.expiry) award("expiry"); } catch {}
 });
 /* ---------- barcode scanning ---------- */
 const cleanCode = v => String(v || "").replace(/[^0-9A-Za-z\-]/g, "").slice(0, 32);
@@ -974,7 +986,7 @@ el("div",{class:"rc-top"}, el("b",{text:it.name}), el("span",{class:"hint",text:
 el("div",{style:"display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center"}, inp, prev),
 el("div",{class:"filters"}, save1, el("button",{class:"btn ghost",type:"button",text:"אין תוקף חשוב",onclick:async()=>{ if (await setExp(it,{noexp:true})){ row.remove(); upd(); } }})));
 const upd = () => { const n = body.querySelectorAll(".rc-row").length; left.textContent = n ? `${n} מוצרים בלי תוקף` : "סיימנו. אין עוד מוצרים בלי תוקף."; };
-const commit = async () => { const d = parseExp(inp.value); if (!d) return; save1.disabled = true; if (await setExp(it,{expiry:d,noexp:false})){ row.remove(); upd(); toast(`${it.name}: ${fmtDate(d)}`, 1200); } else save1.disabled = false; };
+const commit = async () => { const d = parseExp(inp.value); if (!d) return; save1.disabled = true; if (await setExp(it,{expiry:d,noexp:false})){ row.remove(); upd(); award("expiry"); toast(`${it.name}: ${fmtDate(d)}`, 1200); } else save1.disabled = false; };
 inp.addEventListener("input", () => { const d = parseExp(inp.value); prev.textContent = d ? fmtDate(d) : ""; save1.disabled = !d; });
 inp.addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); commit(); } });
 save1.onclick = commit;
@@ -1015,7 +1027,7 @@ console.error(err);
 let msg = String((err && (err.message || err.code)) || err || "").slice(0, 200);
 let ac = "אתחול App Check: " + (acErr ? "נכשל (" + acErr.slice(0,120) + ")" : appCheck ? "הצליח" : "לא בוצע");
 if (appCheck){ try { const t = await acMod.getToken(appCheck, false); ac += " · טוקן: " + (t && t.token ? "התקבל" : "ריק"); } catch(e2){ ac += " · טוקן נכשל: " + String((e2 && (e2.code || e2.message)) || e2).slice(0,160); } }
-msg += " | " + ac + " | גרסה 27";
+msg += " | " + ac + " | גרסה 28";
 st.replaceChildren(el("div",{class:"scan-result err"}, el("strong",{text:errText(err)}), msg ? el("small",{text:msg}) : null));
 $("#rc-start").hidden = false;
 } finally { rcBusy = false; }
@@ -1085,6 +1097,7 @@ barcode: l.barcode || "", aliases: [norm(l.receipt_name)].filter(Boolean), price
 save("items", newId(), data).catch(() => {}); cr++;
 }
 try {
+if (up || cr) award("receipt");
 if ((up || cr) && rc.total > 0) putDoc("receipts", newId(), { store: rs, date: rd, total: rc.total, category: "מזון וסופר", note: "", img: "", source: "stock", items_n: up + cr, names: [...add.keys()].map(id => items.find(x => x.id === id)?.name).concat(news.map(n => (n.l.newName || n.l.clean_name || "").trim())).filter(Boolean).slice(0, 60), created: Date.now(), by: auth.currentUser?.email || "" }).catch(() => {});
 } catch {}
 let crossed = 0;
@@ -1122,6 +1135,7 @@ $("#extra-input").value = "";
 try {
 const u = auth.currentUser;
 await save("shop", newId(), { text: t.slice(0,80), done: false, created: Date.now(), by: u?.email || "", byName: (u?.displayName || "").split(" ")[0] });
+award("shopadd");
 if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => {});
 } catch {}
 });
@@ -1233,7 +1247,7 @@ for (const e of picked){
 if (e.it) setQty(e.it, qtyOf(e.it) + e.qty);
 else if (e.x) save("shop", e.x.id, { ...strip(e.x), done: true, updated: Date.now() }).catch(() => {});
 }
-endTrip(); toast(`${picked.length} מוצרים עודכנו במלאי וברשימה`, 3500); closeStore();
+award("store", picked.length); endTrip(); toast(`${picked.length} מוצרים עודכנו במלאי וברשימה`, 3500); closeStore();
 };
 /* ---------- stock count ---------- */
 let cnLoc = "מקרר", cnInputs = [];
@@ -1253,6 +1267,7 @@ $("#cn-save").onclick = async () => {
 const prev = [];
 for (const { it, inp } of cnInputs){ const v = Math.max(0, Math.round((Number(inp.value) || 0) * 10) / 10); if (inp.value !== "" && v !== qtyOf(it)){ prev.push([it, qtyOf(it)]); pending.delete(it.id); await save("items", it.id, { ...strip(it), qty: v, counted: Date.now(), updated: Date.now() }).catch(() => {}); } }
 $("#cn-overlay").hidden = true;
+if (prev.length) award("count");
 toast(prev.length ? `הספירה נשמרה, ${prev.length} מוצרים עודכנו` : "לא היו שינויים", 6000, prev.length ? { label: "ביטול", fn: () => prev.forEach(([it, q]) => save("items", it.id, { ...strip(items.find(x => x.id === it.id) || it), qty: q, updated: Date.now() }).catch(() => {})) } : null);
 };
 /* ---------- weekly meal plan ---------- */
@@ -1408,6 +1423,7 @@ const done = el("button",{class:"btn primary",type:"button",text:"הורדה מ�
 const prev = [];
 for (const r of rows){ const a = Math.max(0, Number(r.inp.value) || 0); if (a > 0){ const q = qtyOf(r.it); prev.push([r.it, q]); setQty(r.it, q - a); } }
 $("#rv-overlay").hidden = true; rvId = null;
+if (prev.length) award("cook");
 toast(prev.length ? `המלאי עודכן (${prev.length} מוצרים)` : "לא הורדה שום כמות", 6000, prev.length ? { label: "ביטול", fn: () => prev.forEach(([it, q]) => setQty(it, q)) } : null);
 }});
 body.replaceChildren(...[el("h3",{style:"margin:0;font-size:1.1rem",text:"מה לרדת מהמלאי?"}), el("div",{class:"hint",text:"בדקו את הכמויות. אפשר לשנות או לאפס."}), ...rows.map(r => r.el), rows.length ? done : el("div",{class:"empty",text:"אין מוצרים במלאי שמתאימים למצרכים."}), el("button",{class:"btn ghost",type:"button",text:"חזרה למתכון",onclick:()=>openRecipe(cur)})]);
@@ -1458,7 +1474,9 @@ const stepText = rp._steps != null ? rp._steps : (rp.steps || []).join("\n");
 const ingredients = ingText.split("\n").map(parseIngLine).filter(Boolean).slice(0, 60);
 if (!ingredients.length){ toast("חסרים מצרכים"); return; }
 const data = { title: title.slice(0, 80), servings: Number(rp.servings) > 0 ? Number(rp.servings) : null, time_min: Number(rp.time_min) > 0 ? Number(rp.time_min) : null, ingredients, steps: stepText.split("\n").map(t => t.trim()).filter(Boolean).slice(0, 40), note: String(rp.note || "").slice(0, 200), links: rp.links || {}, source: rp.source || "manual", created: rp.created || Date.now(), updated: Date.now(), by: rp.by || auth.currentUser?.email || "" };
+const rpNew = !rp.id;
 try { await putDoc("recipes", rp.id || newId(), data); } catch(e){ toast("השמירה נכשלה. ייתכן שצריך לעדכן את חוקי האבטחה"); return; }
+if (rpNew) award("recipe");
 ui.tab = "rcp"; closeRp(); render(); toast("המתכון נשמר");
 }
 async function processRecipe(file, text){
@@ -1620,6 +1638,7 @@ if (!/^\d{4}-\d{2}-\d{2}$/.test(gr.date || "")){ toast("חסר תאריך"); ret
 const data = { store: String(gr.store || "").trim().slice(0, 60), date: gr.date, total: t, category: GCATS.includes(gr.category) ? gr.category : "אחר", note: String(gr.note || "").trim().slice(0, 120), img: gr.img || "", source: gr.source || "manual", created: gr.created || Date.now(), by: gr.by || auth.currentUser?.email || "" };
 try { await putDoc("receipts", gr.id || newId(), data); }
 catch(e){ toast("השמירה נכשלה. ייתכן שצריך לעדכן את חוקי האבטחה"); return; }
+if (!gr.id) award("grecpt");
 rMonth = data.date.slice(0, 7); ui.tab = "rcpt"; closeGr(); render(); toast("הקבלה נשמרה");
 }
 async function processGeneral(file){
@@ -1848,6 +1867,7 @@ const have = new Set(extras.filter(x => !x.done).map(x => (x.text || "").toLower
 const fresh = list.filter(t => !have.has(t.toLowerCase()));
 this.disabled = true; muStop();
 const u = auth.currentUser;
+for (const t of fresh) award("shopadd");
 for (const t of fresh) await save("shop", newId(), { text: t, done: false, created: Date.now(), by: u?.email || "", byName: (u?.displayName || "").split(" ")[0] }).catch(() => {});
 this.disabled = false; $("#mu-overlay").hidden = true;
 toast(fresh.length ? `נוספו ${fresh.length} מוצרים` + (list.length > fresh.length ? ` (${list.length - fresh.length} כבר ברשימה)` : "") : "הכל כבר ברשימה");
@@ -1934,12 +1954,12 @@ $("#lg-close").onclick = () => { $("#lg-overlay").hidden = true; };
 $("#lg-overlay").addEventListener("click", e => { if (e.target.id === "lg-overlay") $("#lg-overlay").hidden = true; });
 
 /* ---------- shared shopping trip ("אני בסופר") ---------- */
-const meEmail = () => String(auth.currentUser?.email || "").toLowerCase();
+const meEmail = () => String(auth.currentUser?.email || (DEMO ? "demo@local" : "")).toLowerCase();
 const isMe = e => String(e || "").toLowerCase() === meEmail();
 function getTrip(){ const t = metas.find(x => x.id === "trip"); return t && t.active && Date.now() - (t.started || 0) < 6 * 3600e3 ? t : null; }
 function tripWho(t){ const e = String(t.by || "").toLowerCase(); return e === "shlomitraz5@gmail.com" ? "שלומית" : (t.byName || "מישהו מבני הבית"); }
-function startTrip(){ const u = auth.currentUser; putDoc("meta", "trip", { active: true, by: u?.email || "", byName: (u?.displayName || "").split(" ")[0], started: Date.now(), checked: [] }).catch(() => {}); }
-function endTrip(){ if (!getTrip()) return; const u = auth.currentUser; putDoc("meta", "trip", { active: false, checked: [], ended: Date.now(), by: u?.email || "", byName: (u?.displayName || "").split(" ")[0] }).catch(() => {}); }
+function startTrip(){ const u = auth.currentUser; putDoc("meta", "trip", { active: true, by: meEmail(), byName: (u?.displayName || "").split(" ")[0], started: Date.now(), checked: [] }).catch(() => {}); }
+function endTrip(){ if (!getTrip()) return; const u = auth.currentUser; putDoc("meta", "trip", { active: false, checked: [], ended: Date.now(), by: meEmail(), byName: (u?.displayName || "").split(" ")[0] }).catch(() => {}); }
 function tripToggle(key, on){
 if (on) stChecked.add(key); else stChecked.delete(key);
 renderStore();
@@ -1992,6 +2012,63 @@ function openBudget(){ $("#bd-input").value = getBudget() || ""; $("#bd-overlay"
 $("#bd-close").onclick = () => { $("#bd-overlay").hidden = true; };
 $("#bd-save").onclick = async () => { const n = Math.max(0, Math.round(Number($("#bd-input").value) || 0)); await save("meta", "settings", { budget: n, updated: Date.now() }).catch(() => {}); $("#bd-overlay").hidden = true; toast(n ? "התקציב נשמר" : "התקציב בוטל"); };
 $("#bd-clear").onclick = async () => { await save("meta", "settings", { budget: 0, updated: Date.now() }).catch(() => {}); $("#bd-overlay").hidden = true; toast("התקציב בוטל"); };
+
+/* ---------- points & weekly treat ---------- */
+const WEEK_GOAL = 40;
+const HOUSE = ["shalevraz555@gmail.com", "shlomitraz5@gmail.com"];
+const PTS = { shopadd: [1, "הוספה לרשימת קניות", 5], newitem: [2, "מוצר חדש במלאי", 8], expiry: [3, "השלמת תוקף למוצר", 8], receipt: [10, "סריקת קבלת סופר", 3], grecpt: [3, "הוספת קבלה", 5], store: [5, "קנייה במצב בסופר (+1 לכל מוצר, עד 10)", 2], cook: [5, "בישלתי", 4], count: [8, "ספירת מלאי", 1], recipe: [4, "מתכון חדש", 3] };
+const ptEvents = () => metas.filter(x => x.kind === "pt" && x.email);
+const ymdOf = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+const ptWeek = day => { const [y, m, d] = day.split("-").map(Number), x = new Date(y, m - 1, d); x.setDate(x.getDate() - x.getDay()); return ymdOf(x); };
+const sumPts = (email, f) => ptEvents().filter(e => e.email.toLowerCase() === email && f(e)).reduce((a, e) => a + (Number(e.pts) || 0), 0);
+function ptName(email){
+if (isMe(email)) return (auth.currentUser?.displayName || "").split(" ")[0] || "אני";
+if (email === "shlomitraz5@gmail.com") return "שלומית";
+const e = ptEvents().filter(x => x.email.toLowerCase() === email).sort((a, b) => b.ts - a.ts)[0];
+return (e && e.name) || (email === "shalevraz555@gmail.com" ? "שלו" : "בן/בת הבית");
+}
+function ptPop(txt){ const p = $("#pt-pop"); p.hidden = true; p.textContent = txt; void p.offsetWidth; p.hidden = false; clearTimeout(ptPop.t); ptPop.t = setTimeout(() => { p.hidden = true; }, 1800); }
+function award(act, n){
+const d = PTS[act]; if (!d || !auth.currentUser) return;
+const email = meEmail(), today = todayStr();
+if (ptEvents().filter(e => e.email.toLowerCase() === email && e.day === today && e.act === act).length >= d[2]) return;
+const pts = act === "store" ? 5 + Math.min(Number(n) || 0, 10) : d[0];
+const wk = ptWeek(today), before = sumPts(email, e => ptWeek(e.day) === wk);
+putDoc("meta", "pt_" + newId(), { kind: "pt", email, name: (auth.currentUser.displayName || "").split(" ")[0], act, pts, ts: Date.now(), day: today }).catch(() => {});
+ptPop("+" + pts + " ⭐");
+if (before < WEEK_GOAL && before + pts >= WEEK_GOAL) setTimeout(() => toast("🎁 הגעת ליעד השבועי! מגיע לך פינוק", 6000), 1200);
+}
+function seedDemoPoints(){
+if (!DEMO || metas.some(x => x.kind === "pt")) return;
+const t = new Date(); const day = off => { const x = new Date(t); x.setDate(x.getDate() - off); return ymdOf(x); };
+[[0,"shlomitraz5@gmail.com","שלומית","receipt",10],[0,"shlomitraz5@gmail.com","שלומית","expiry",3],[1,"shlomitraz5@gmail.com","שלומית","store",9],[2,"shlomitraz5@gmail.com","שלומית","cook",5],[0,meEmail(),"","shopadd",1],[1,meEmail(),"","newitem",2],[2,meEmail(),"","store",12],[3,meEmail(),"","count",8],[1,meEmail(),"","expiry",3]]
+.forEach(([o, email, name, act, pts], i) => metas.push({ id: "pt_demo" + i, kind: "pt", email, name, act, pts, ts: Date.now() - o * 86400000 - i * 60000, day: day(o) }));
+}
+function openPoints(){
+seedDemoPoints();
+const today = todayStr(), ym = today.slice(0, 7), wk = ptWeek(today);
+const lw = (() => { const [y, m, d] = wk.split("-").map(Number); return ymdOf(new Date(y, m - 1, d - 7)); })();
+const pm = (() => { const d = new Date(+ym.slice(0, 4), +ym.slice(5) - 2, 1); return ymdOf(d).slice(0, 7); })();
+const people = DEMO ? [meEmail(), "shlomitraz5@gmail.com"] : HOUSE.slice();
+const rowsFor = (f, max, goal) => people.map(e => { const v = sumPts(e, f); return el("div",{style:"display:grid;gap:3px"}, el("div",{style:"display:flex;justify-content:space-between;font-weight:700"}, el("span",{text:ptName(e)}), el("span",{text:v + " נק׳" + (goal && v >= goal ? " 🎁" : "")})), el("div",{class:"pt-bar"}, el("i",{style:`width:${Math.min(100, max ? Math.round(v / max * 100) : 0)}%`}))); });
+const mV = people.map(e => sumPts(e, x => x.day.startsWith(ym))), mMax = Math.max(1, ...mV);
+const lead = mV[0] === mV[1] ? "" : people[mV[0] > mV[1] ? 0 : 1];
+const lmV = people.map(e => sumPts(e, x => x.day.startsWith(pm)));
+const lwV = people.map(e => sumPts(e, x => ptWeek(x.day) === lw));
+const lastWeekTxt = lwV.some(v => v > 0) ? "שבוע שעבר: " + people.map((e, i) => ptName(e) + " " + lwV[i] + (lwV[i] >= WEEK_GOAL ? " 🎁" : "")).join(" · ") : "";
+const lastMonthTxt = lmV.some(v => v > 0) ? "בחודש שעבר " + (lmV[0] === lmV[1] ? "היה תיקו" : "ניצח/ה " + ptName(people[lmV[0] > lmV[1] ? 0 : 1])) + ": " + people.map((e, i) => ptName(e) + " " + lmV[i]).join(" · ") : "";
+const recent = ptEvents().sort((a, b) => b.ts - a.ts).slice(0, 8);
+$("#pt-body").replaceChildren(
+el("div",{class:"pt-card"}, el("b",{text:"החודש" + (lead ? " · 👑 " + ptName(lead) + " מוביל/ה" : "")}), ...rowsFor(x => x.day.startsWith(ym), mMax), lastMonthTxt ? el("div",{class:"hint",text:lastMonthTxt}) : null, el("div",{class:"hint",text:"הנקודות מתאפסות בתחילת כל חודש"})),
+el("div",{class:"pt-card"}, el("b",{text:`השבוע · יעד לפינוק: ${WEEK_GOAL} נקודות`}), ...rowsFor(x => ptWeek(x.day) === wk, WEEK_GOAL, WEEK_GOAL), lastWeekTxt ? el("div",{class:"hint",text:lastWeekTxt}) : null, el("div",{class:"hint",text:"השבוע מתחיל ביום ראשון. מי שהגיע ליעד מפנק את עצמו בסוף השבוע 🎁"})),
+el("div",{class:"pt-card"}, el("b",{text:"פעולות אחרונות"}), ...(recent.length ? recent.map(e => el("div",{class:"hint",text:`${ptName(e.email.toLowerCase())} · +${e.pts} · ${(PTS[e.act] || [0, e.act])[1].replace(/ \(.*\)/, "")} · ${new Date(e.ts).toLocaleString("he-IL", { weekday: "short", hour: "2-digit", minute: "2-digit" })}`})) : [el("div",{class:"hint",text:"עוד אין פעולות. מוסיפים פריט וזה מתחיל!"})])),
+el("details",{class:"pt-card"}, el("summary",{style:"font-weight:700",text:"כמה נקודות מקבלים?"}), ...Object.values(PTS).map(v => el("div",{class:"hint",text:`${v[1]}: ${v[0]}` + (v[2] ? ` (עד ${v[2]} ביום)` : "")}))));
+$("#pt-overlay").hidden = false;
+if (!DEMO){ const cut = ymdOf(new Date(Date.now() - 70 * 86400000)); ptEvents().filter(e => e.day < cut).slice(0, 40).forEach(e => deleteDoc(doc(fs, "meta", e.id)).catch(() => {})); }
+}
+$("#pt-btn").onclick = openPoints;
+$("#pt-close").onclick = () => { $("#pt-overlay").hidden = true; };
+$("#pt-overlay").addEventListener("click", e => { if (e.target.id === "pt-overlay") $("#pt-overlay").hidden = true; });
 })();
 </script>
 </body>
