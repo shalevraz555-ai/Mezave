@@ -211,6 +211,7 @@ body.ro .row .btn.ghost{display:none!important}
 <div id="rcpt-body" style="display:grid;gap:14px"></div>
 </section>
 <section id="view-shop" class="shelf" hidden>
+<div class="notice" id="trip-banner" hidden style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap"></div>
 <div class="group">
 <h3>חסר או עומד להיגמר</h3>
 <div class="list" id="low-list"></div>
@@ -228,6 +229,7 @@ body.ro .row .btn.ghost{display:none!important}
 <button class="btn primary" id="store-btn" type="button">בסופר</button>
 <button class="btn" id="wa-list" type="button">שליחה בוואטסאפ</button>
 <button class="btn" id="copy-list" type="button">העתקת הרשימה</button>
+<button class="btn" id="buy-all" type="button">✓ קניתי הכל</button>
 <button class="btn ghost" id="clear-done" type="button">ניקוי פריטים שסומנו</button>
 </div>
 </section>
@@ -393,6 +395,14 @@ body.ro .row .btn.ghost{display:none!important}
 <div class="sheet-actions"><button class="btn ghost" type="button" id="lg-close">סגירה</button></div>
 </div>
 </div>
+<div class="overlay" id="bd-overlay" hidden dir="rtl" lang="he">
+<div class="sheet" role="dialog" aria-labelledby="bd-title">
+<h2 id="bd-title">תקציב חודשי לסופר</h2>
+<div class="hint">הסכום שתרצו להוציא בחודש על מזון וסופר. הוא מושווה לקבלות מזון שנסרקו או נוספו.</div>
+<label class="field"><span>סכום ב-₪</span><input id="bd-input" type="number" min="0" step="50" inputmode="numeric" placeholder="למשל 3000"></label>
+<div class="sheet-actions"><button class="btn danger" type="button" id="bd-clear">ביטול התקציב</button><button class="btn ghost" type="button" id="bd-close">סגירה</button><button class="btn primary" type="button" id="bd-save">שמירה</button></div>
+</div>
+</div>
 <div class="overlay" id="pl-overlay" hidden dir="rtl" lang="he">
 <div class="sheet" role="dialog" aria-labelledby="pl-title">
 <h2 id="pl-title">תכנון שבועי</h2>
@@ -416,7 +426,7 @@ setTimeout(function(){var g=document.getElementById("gate-text");if(g&&g.textCon
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, deleteDoc, onSnapshot, updateDoc, arrayUnion, arrayRemove } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 const firebaseConfig = {
 apiKey: "AIzaSyAF8q-qdiuPKG87aBBhCQE8lwCx_Fo__90",
 authDomain: "stock-food-b7905.firebaseapp.com",
@@ -438,7 +448,7 @@ const CAT_HUE = {"יבשים":38,"שימורים":12,"מוצרי חלב":215,"ב
 const UNITS = ["יח׳","אריזה","ק״ג","גרם","ליטר","מ״ל","בקבוק","קופסה"];
 const SOON = 3; // days
 let mode = "loading", db = null;
-let items = [], extras = [], recipes = [], rcpErr = false, plans = [], planErr = false;
+let items = [], extras = [], recipes = [], rcpErr = false, plans = [], planErr = false, metas = [];
 const pending = new Map(); // id -> qty awaiting write
 const timers = new Map();
 const ui = { tab: "stock", loc: "הכל", focus: null, q: "", sort: "urgent", editId: null };
@@ -487,7 +497,7 @@ function fmtQty(n){ return Number.isInteger(n) ? String(n) : n.toFixed(1).replac
 const DEMO = new URLSearchParams(location.search).has("demo");
 /* אנשים עם גישה לצפייה בלבד: מוסיפים את המייל גם כאן וגם בחוקי Firestore */
 const VIEWERS = [];
-const collArr = c => c === "items" ? items : c === "shop" ? extras : c === "recipes" ? recipes : c === "plan" ? plans : receipts;
+const collArr = c => c === "items" ? items : c === "shop" ? extras : c === "recipes" ? recipes : c === "plan" ? plans : c === "meta" ? metas : receipts;
 function demoPut(coll, id, data){
 const arr = collArr(coll);
 const row = { id, ...data }, i = arr.findIndex(x => x.id === id);
@@ -624,6 +634,7 @@ el("div",{class:"group"}, el("h3",{text:k}), el("div",{class:"list"}, arr.map(ro
 }
 function buyAmount(it){ const q=qtyOf(it), mn=minOf(it); return Math.max(1, Math.ceil(mn*2 - q)); }
 function renderShop(){
+renderTrip();
 const low = items.filter(needsBuying).sort((a,b)=>urgency(a)-urgency(b)||(a.name||"").localeCompare(b.name||"","he"));
 $("#low-list").replaceChildren(...(low.length ? low.map(it => {
 const n = buyAmount(it);
@@ -1004,7 +1015,7 @@ console.error(err);
 let msg = String((err && (err.message || err.code)) || err || "").slice(0, 200);
 let ac = "אתחול App Check: " + (acErr ? "נכשל (" + acErr.slice(0,120) + ")" : appCheck ? "הצליח" : "לא בוצע");
 if (appCheck){ try { const t = await acMod.getToken(appCheck, false); ac += " · טוקן: " + (t && t.token ? "התקבל" : "ריק"); } catch(e2){ ac += " · טוקן נכשל: " + String((e2 && (e2.code || e2.message)) || e2).slice(0,160); } }
-msg += " | " + ac + " | גרסה 26";
+msg += " | " + ac + " | גרסה 27";
 st.replaceChildren(el("div",{class:"scan-result err"}, el("strong",{text:errText(err)}), msg ? el("small",{text:msg}) : null));
 $("#rc-start").hidden = false;
 } finally { rcBusy = false; }
@@ -1187,13 +1198,13 @@ $("#st-done").hidden = true; $("#st-route").textContent = "חזרה לרשימה
 $("#st-done").hidden = false; $("#st-route").textContent = "סדר המסלול";
 const all = stEntries();
 const live = new Set(all.map(e => e.key)); stChecked = new Set([...stChecked].filter(k => live.has(k)));
-$("#st-count").textContent = all.length ? `נאספו ${stChecked.size} מתוך ${all.length}` : "";
+$("#st-count").textContent = (all.length ? `נאספו ${stChecked.size} מתוך ${all.length}` : "") + budgetLeftText();
 if (!all.length){ body.replaceChildren(el("div",{class:"empty",text:"אין מה לקנות כרגע."})); return; }
 const row = e => {
 const on = stChecked.has(e.key);
 return el("button",{type:"button",class:"btn"+(on?" ghost":""),"aria-pressed":on,
 style:`display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:start;min-height:58px;font-size:1.15rem;width:100%;${on?"opacity:.55;text-decoration:line-through":""}`,
-onclick:()=>{ if (on) stChecked.delete(e.key); else stChecked.add(e.key); renderStore(); }},
+onclick:()=>tripToggle(e.key, !on)},
 el("span",{style:"font-weight:700",text:(on?"✓ ":"")+e.name}),
 el("span",{class:"hint",text:e.qty ? `${fmtQty(e.qty)} ${e.unit}`.trim() : ""}));
 };
@@ -1207,10 +1218,11 @@ if (done.length) parts.push(el("div",{class:"group"}, el("h3",{text:"נאספו"
 body.replaceChildren(...parts);
 }
 async function openStore(){
-stChecked = new Set(); stRouteEdit = false; $("#st-overlay").hidden = false; renderStore();
+stRouteEdit = false; const t0 = getTrip(); if (t0) stChecked = new Set(t0.checked || []); else { stChecked = new Set(); startTrip(); }
+$("#st-overlay").hidden = false; renderStore();
 try { if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request("screen"); } catch {}
 }
-function closeStore(){ $("#st-overlay").hidden = true; try { wakeLock && wakeLock.release(); } catch {} wakeLock = null; render(); }
+function closeStore(){ { const t = getTrip(); if (t && isMe(t.by) && !(t.checked || []).length) endTrip(); } $("#st-overlay").hidden = true; try { wakeLock && wakeLock.release(); } catch {} wakeLock = null; render(); }
 $("#store-btn").onclick = openStore;
 $("#st-close").onclick = closeStore;
 $("#st-route").onclick = () => { stRouteEdit = !stRouteEdit; renderStore(); };
@@ -1221,7 +1233,7 @@ for (const e of picked){
 if (e.it) setQty(e.it, qtyOf(e.it) + e.qty);
 else if (e.x) save("shop", e.x.id, { ...strip(e.x), done: true, updated: Date.now() }).catch(() => {});
 }
-toast(`${picked.length} מוצרים עודכנו במלאי וברשימה`, 3500); closeStore();
+endTrip(); toast(`${picked.length} מוצרים עודכנו במלאי וברשימה`, 3500); closeStore();
 };
 /* ---------- stock count ---------- */
 let cnLoc = "מקרר", cnInputs = [];
@@ -1558,7 +1570,7 @@ el("span",{text:new Date(+m.slice(0,4), +m.slice(5) - 1, 1).toLocaleDateString("
 const rows = inM.length ? el("div",{class:"list"}, inM.map(r => el("button",{type:"button",class:"shop-row",style:"width:100%;text-align:start;background:none;border-inline:0;border-bottom:0;font:inherit;color:inherit",onclick:()=>openGeneral(r)},
 el("div",{class:"grow"}, el("div",{style:"font-weight:700",text:r.store || "ללא שם חנות"}), el("div",{class:"meta"}, el("span",{text:r.date ? fmtDate(r.date) : ""}), el("span",{class:"pill ok",text:r.category || "אחר"}), r.img ? el("span",{class:"pill ok",text:"יש תמונה"}) : null)),
 el("b",{text:money(Number(r.total) || 0)})))) : el("div",{class:"list"}, el("div",{class:"empty",text:"אין קבלות בחודש הזה."}));
-host.replaceChildren(...[el("button",{class:"btn primary wr",type:"button",text:"+ הוספת קבלה",onclick:()=>openGeneral()}), el("button",{class:"btn",type:"button",text:"🧾 יומן קניות",onclick:()=>openLog()}), nav, summary, catBars, storeLine, rows, trend].filter(Boolean));
+host.replaceChildren(...[el("button",{class:"btn primary wr",type:"button",text:"+ הוספת קבלה",onclick:()=>openGeneral()}), el("button",{class:"btn",type:"button",text:"🧾 יומן קניות",onclick:()=>openLog()}), nav, summary, budgetCard(rMonth), catBars, storeLine, rows, trend].filter(Boolean));
 }
 function thumbOf(file){
 return loadImage(file).then(({ img, url }) => { let out = ""; for (const [side, q] of [[900, .6], [700, .5], [520, .45]]){ out = toCanvas(img, side, false).toDataURL("image/jpeg", q); if (out.length < 420000) break; } URL.revokeObjectURL(url); return out.length < 480000 ? out : ""; }).catch(() => "");
@@ -1741,7 +1753,7 @@ render();
 if (DEMO) startDemo(); else {
 getRedirectResult(auth).catch(() => {});
 onAuthStateChanged(auth, user => {
-unsubs.forEach(u => u()); unsubs = []; items = []; extras = []; receipts = []; rcptErr = false; recipes = []; rcpErr = false; plans = []; planErr = false;
+unsubs.forEach(u => u()); unsubs = []; items = []; extras = []; receipts = []; rcptErr = false; recipes = []; rcpErr = false; plans = []; planErr = false; metas = [];
 if (!user){ showGate("ניהול המלאי של הבית, משותף לכל בני הבית.", { login: true }); return; }
 document.body.classList.toggle("ro", VIEWERS.map(v => v.toLowerCase()).includes(String(user.email || "").toLowerCase()));
 const a = $("#avatar"); if (user.photoURL){ a.src = user.photoURL; a.hidden = false; } else a.hidden = true;
@@ -1755,6 +1767,24 @@ unsubs.push(onSnapshot(collection(fs, "items"), snap => { items = snap.docs.map(
 unsubs.push(onSnapshot(collection(fs, "plan"), snap => { plans = snap.docs.map(d => ({ id: d.id, ...d.data() })); planErr = false; if ($("#pl-overlay") && !$("#pl-overlay").hidden) renderPlan(); }, e => { planErr = true; }));
 unsubs.push(onSnapshot(collection(fs, "recipes"), snap => { recipes = snap.docs.map(d => ({ id: d.id, ...d.data() })); rcpErr = false; render(); }, e => { rcpErr = true; if (ui.tab === "rcp") render(); }));
 unsubs.push(onSnapshot(collection(fs, "receipts"), snap => { receipts = snap.docs.map(d => ({ id: d.id, ...d.data() })); rcptErr = false; if (ui.tab === "rcpt") render(); }, e => { rcptErr = true; if (ui.tab === "rcpt") render(); }));
+let metaFirst = true, tripSeen = 0;
+unsubs.push(onSnapshot(collection(fs, "meta"), snap => {
+metas = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+const first = metaFirst; metaFirst = false;
+const t = getTrip();
+if (t) stChecked = new Set(t.checked || []);
+if (first) tripSeen = t ? t.started : 0;
+else snap.docChanges().forEach(ch => {
+if (ch.doc.id !== "trip" || ch.doc.metadata.hasPendingWrites) return;
+const d = ch.doc.data();
+if (String(d.by || "").toLowerCase() === String(user.email || "").toLowerCase()) { tripSeen = d.active ? d.started : 0; return; }
+if (d.active && d.started !== tripSeen){ tripSeen = d.started; const msg = tripWho(d) + " בסופר עכשיו 🛒";
+toast(msg, 8000, { label: "הצטרפות", fn: openStore });
+try { if ("Notification" in window && Notification.permission === "granted" && document.hidden && navigator.serviceWorker) navigator.serviceWorker.ready.then(r => r.showNotification("המזווה שלי", { body: msg, icon: "icon-192.png", tag: "shop-trip" })); } catch {}
+} else if (!d.active && tripSeen){ tripSeen = 0; toast(tripWho(d) + " סיימ/ה את הקנייה", 5000); if (!$("#st-overlay").hidden) closeStore(); }
+});
+render(); if (!$("#st-overlay").hidden) renderStore();
+}, e => {}));
 let shopFirst = true, shopNew = [], shopT;
 const announce = () => {
 const names = [...new Set(shopNew.map(x => x.email === "shlomitraz5@gmail.com" ? "שלומית הוסיפה" : (x.name ? x.name + " הוסיף/ה" : "מישהו מבני הבית הוסיף/ה")))];
@@ -1902,6 +1932,66 @@ $("#lg-overlay").hidden = false;
 }
 $("#lg-close").onclick = () => { $("#lg-overlay").hidden = true; };
 $("#lg-overlay").addEventListener("click", e => { if (e.target.id === "lg-overlay") $("#lg-overlay").hidden = true; });
+
+/* ---------- shared shopping trip ("אני בסופר") ---------- */
+const meEmail = () => String(auth.currentUser?.email || "").toLowerCase();
+const isMe = e => String(e || "").toLowerCase() === meEmail();
+function getTrip(){ const t = metas.find(x => x.id === "trip"); return t && t.active && Date.now() - (t.started || 0) < 6 * 3600e3 ? t : null; }
+function tripWho(t){ const e = String(t.by || "").toLowerCase(); return e === "shlomitraz5@gmail.com" ? "שלומית" : (t.byName || "מישהו מבני הבית"); }
+function startTrip(){ const u = auth.currentUser; putDoc("meta", "trip", { active: true, by: u?.email || "", byName: (u?.displayName || "").split(" ")[0], started: Date.now(), checked: [] }).catch(() => {}); }
+function endTrip(){ if (!getTrip()) return; const u = auth.currentUser; putDoc("meta", "trip", { active: false, checked: [], ended: Date.now(), by: u?.email || "", byName: (u?.displayName || "").split(" ")[0] }).catch(() => {}); }
+function tripToggle(key, on){
+if (on) stChecked.add(key); else stChecked.delete(key);
+renderStore();
+const t = getTrip(); if (!t) return;
+if (DEMO){ const a = new Set(t.checked || []); if (on) a.add(key); else a.delete(key); demoPut("meta", "trip", { ...strip(t), checked: [...a] }); return; }
+updateDoc(doc(fs, "meta", "trip"), { checked: on ? arrayUnion(key) : arrayRemove(key) }).catch(() => {});
+}
+function renderTrip(){
+const b = $("#trip-banner"), t = getTrip();
+if (!t){ b.hidden = true; return; }
+const n = stEntries().length, c = (t.checked || []).length, mine = isMe(t.by);
+b.replaceChildren(el("span",{style:"font-weight:600",text:(mine ? "יש לך קנייה פתוחה" : tripWho(t) + " בסופר עכשיו 🛒") + ` · נאספו ${c} מתוך ${n}`}),
+el("span",{style:"display:flex;gap:8px"}, el("button",{class:"btn primary",type:"button",text:mine ? "המשך" : "הצטרפות",onclick:openStore}), el("button",{class:"btn ghost",type:"button",text:"סיום",onclick:()=>{ endTrip(); toast("הקנייה נסגרה"); }})));
+b.hidden = false;
+}
+$("#buy-all").onclick = function(){
+const low = items.filter(needsBuying), ex = extras.filter(x => !x.done), n = low.length + ex.length;
+if (!n) return toast("אין מה לסמן");
+const btn = this;
+if (!btn.classList.contains("armed")){ btn.classList.add("armed"); btn.textContent = `לחצו שוב: קניתי ${n}`; setTimeout(() => { btn.classList.remove("armed"); btn.textContent = "✓ קניתי הכל"; }, 4000); return; }
+btn.classList.remove("armed"); btn.textContent = "✓ קניתי הכל";
+const prevI = low.map(it => [it.id, qtyOf(it)]), prevX = ex.map(x => x.id);
+for (const it of low){ pending.delete(it.id); clearTimeout(timers.get(it.id)); save("items", it.id, { ...strip(it), qty: Math.round((qtyOf(it) + buyAmount(it)) * 10) / 10, updated: Date.now() }).catch(() => {}); }
+for (const x of ex) save("shop", x.id, { ...strip(x), done: true, updated: Date.now() }).catch(() => {});
+endTrip();
+toast(`${n} מוצרים עודכנו במלאי וברשימה`, 8000, { label: "ביטול", fn: () => {
+for (const [id, q] of prevI){ const it = items.find(x => x.id === id); if (it){ pending.delete(id); clearTimeout(timers.get(id)); save("items", id, { ...strip(it), qty: q, updated: Date.now() }).catch(() => {}); } }
+for (const id of prevX){ const x = extras.find(e => e.id === id); if (x) save("shop", id, { ...strip(x), done: false, updated: Date.now() }).catch(() => {}); }
+} });
+};
+
+/* ---------- monthly budget ---------- */
+const getBudget = () => Number((metas.find(x => x.id === "settings") || {}).budget) || 0;
+const foodSpent = ym => receipts.filter(r => (r.category === "מזון וסופר" || r.source === "stock") && (r.date || "").startsWith(ym)).reduce((a, r) => a + (Number(r.total) || 0), 0);
+function budgetLeftText(){ const b = getBudget(); if (!b) return ""; const left = b - foodSpent(todayStr().slice(0, 7)); return (left >= 0 ? ` · נשאר בתקציב ${money(left)}` : ` · חריגה של ${money(-left)} מהתקציב`); }
+function budgetCard(ym){
+const b = getBudget();
+if (!b) return el("button",{class:"btn wr",type:"button",text:"🎯 הגדרת תקציב חודשי לסופר",onclick:openBudget});
+const spent = foodSpent(ym), pct = spent / b, left = b - spent;
+const color = pct >= 1 ? "#a4261a" : pct >= .8 ? "#b36b00" : "var(--accent)";
+const now = todayStr(), cur = ym === now.slice(0, 7), day = Number(now.slice(8)), dim = new Date(+ym.slice(0, 4), +ym.slice(5), 0).getDate();
+const proj = cur && day >= 5 && spent > 0 ? spent / day * dim : 0;
+return el("div",{style:"background:var(--surface-2);border-radius:var(--r);padding:12px;display:grid;gap:6px"},
+el("div",{style:"display:flex;justify-content:space-between;align-items:center"}, el("b",{text:"תקציב סופר"}), el("button",{class:"btn ghost wr",type:"button",text:"עריכה",onclick:openBudget})),
+el("div",{style:"background:var(--line);border-radius:999px;height:14px;overflow:hidden"}, el("div",{style:`height:100%;width:${Math.min(100, Math.round(pct * 100))}%;background:${color}`})),
+el("div",{style:"font-weight:600",text:left >= 0 ? `הוצאתם ${money(spent)} · נשאר ${money(left)} מתוך ${money(b)}` : `הוצאתם ${money(spent)} · חריגה של ${money(-left)} מתוך ${money(b)}`}),
+proj && proj > b * 1.02 ? el("div",{class:"hint",text:`בקצב הנוכחי תגיעו ל-${money(proj)} בסוף החודש`}) : null);
+}
+function openBudget(){ $("#bd-input").value = getBudget() || ""; $("#bd-overlay").hidden = false; }
+$("#bd-close").onclick = () => { $("#bd-overlay").hidden = true; };
+$("#bd-save").onclick = async () => { const n = Math.max(0, Math.round(Number($("#bd-input").value) || 0)); await save("meta", "settings", { budget: n, updated: Date.now() }).catch(() => {}); $("#bd-overlay").hidden = true; toast(n ? "התקציב נשמר" : "התקציב בוטל"); };
+$("#bd-clear").onclick = async () => { await save("meta", "settings", { budget: 0, updated: Date.now() }).catch(() => {}); $("#bd-overlay").hidden = true; toast("התקציב בוטל"); };
 })();
 </script>
 </body>
