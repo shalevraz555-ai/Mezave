@@ -126,6 +126,12 @@ select.sort{border:1px solid var(--line);background:var(--surface);border-radius
 .overlay{position:fixed;inset:0;background:rgb(10 16 12 / .45);z-index:20;display:flex;align-items:flex-end;justify-content:center}
 .sheet{background:var(--surface);width:100%;max-width:560px;border-radius:18px 18px 0 0;padding:20px max(18px,env(safe-area-inset-right,0px)) calc(20px + env(safe-area-inset-bottom,0px)) max(18px,env(safe-area-inset-left,0px));display:grid;gap:14px;max-height:92vh;overflow:auto}
 @media (min-width:640px){.overlay{align-items:center}.sheet{border-radius:18px}}
+.ck-step{font-size:1.9rem;line-height:1.5;font-weight:600;flex:1;display:flex;align-items:center}
+.ck-bar{height:8px;background:var(--line);border-radius:99px;overflow:hidden}.ck-bar i{display:block;height:100%;background:var(--accent)}
+.ck-nav{display:flex;gap:10px}.ck-nav .btn{flex:1;min-height:60px;font-size:1.2rem}
+.ck-tm{display:flex;gap:8px;flex-wrap:wrap}.ck-tm .btn{min-height:52px;font-size:1.05rem}
+.lg-row{background:var(--bg);border-radius:12px;padding:10px 12px;display:grid;gap:2px}
+.lg-up{color:#a4261a;font-weight:700}.lg-down{color:#1f7a4d;font-weight:700}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .field{display:grid;gap:4px;min-width:0}
 .field label{font-size:.85rem;font-weight:600;color:var(--muted)}
@@ -217,6 +223,7 @@ body.ro .row .btn.ghost{display:none!important}
 <input id="extra-input" placeholder="הוספת פריט לרשימה, למשל נייר אפייה" aria-label="פריט חדש לרשימה" autocomplete="off">
 <button class="btn primary" type="submit">הוספה</button>
 </form>
+<button class="btn" type="button" id="mu-open" style="justify-self:start">🎤 הוספה בקול או הדבקת רשימה</button>
 <div class="filters">
 <button class="btn primary" id="store-btn" type="button">בסופר</button>
 <button class="btn" id="wa-list" type="button">שליחה בוואטסאפ</button>
@@ -364,6 +371,26 @@ body.ro .row .btn.ghost{display:none!important}
 <div class="sheet" role="dialog" aria-label="מתכון">
 <div id="rv-body" style="display:grid;gap:10px"></div>
 <div class="sheet-actions"><button class="btn ghost" type="button" id="rv-close">סגירה</button></div>
+</div>
+</div>
+<div class="overlay" id="mu-overlay" hidden dir="rtl" lang="he">
+<div class="sheet" role="dialog" aria-labelledby="mu-title">
+<h2 id="mu-title">הוספה מרובה לרשימת קניות</h2>
+<div class="hint">כל שורה או פסיק הם מוצר. אפשר להדביק רשימה מוואטסאפ, או להכתיב בקול ולערוך לפני ההוספה.</div>
+<textarea id="mu-text" rows="7" placeholder="חלב&#10;ביצים&#10;לחם" style="width:100%;font:inherit;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink)"></textarea>
+<div class="filters"><button class="btn" type="button" id="mu-mic">🎤 הכתבה</button><button class="btn" type="button" id="mu-paste">📋 הדבקה</button></div>
+<div class="hint" id="mu-count"></div>
+<div class="sheet-actions"><button class="btn ghost" type="button" id="mu-close">ביטול</button><button class="btn primary" type="button" id="mu-add">הוספה לרשימה</button></div>
+</div>
+</div>
+<div class="overlay" id="ckm-overlay" hidden dir="rtl" lang="he" style="align-items:stretch;background:var(--surface)">
+<div id="ckm" style="width:100%;max-width:700px;margin:0 auto;display:flex;flex-direction:column;padding:16px;gap:12px;min-height:100%;box-sizing:border-box"></div>
+</div>
+<div class="overlay" id="lg-overlay" hidden dir="rtl" lang="he">
+<div class="sheet" role="dialog" aria-labelledby="lg-title">
+<h2 id="lg-title">יומן קניות</h2>
+<div id="lg-body" style="display:grid;gap:10px"></div>
+<div class="sheet-actions"><button class="btn ghost" type="button" id="lg-close">סגירה</button></div>
 </div>
 </div>
 <div class="overlay" id="pl-overlay" hidden dir="rtl" lang="he">
@@ -977,7 +1004,7 @@ console.error(err);
 let msg = String((err && (err.message || err.code)) || err || "").slice(0, 200);
 let ac = "אתחול App Check: " + (acErr ? "נכשל (" + acErr.slice(0,120) + ")" : appCheck ? "הצליח" : "לא בוצע");
 if (appCheck){ try { const t = await acMod.getToken(appCheck, false); ac += " · טוקן: " + (t && t.token ? "התקבל" : "ריק"); } catch(e2){ ac += " · טוקן נכשל: " + String((e2 && (e2.code || e2.message)) || e2).slice(0,160); } }
-msg += " | " + ac + " | גרסה 25";
+msg += " | " + ac + " | גרסה 26";
 st.replaceChildren(el("div",{class:"scan-result err"}, el("strong",{text:errText(err)}), msg ? el("small",{text:msg}) : null));
 $("#rc-start").hidden = false;
 } finally { rcBusy = false; }
@@ -1047,7 +1074,7 @@ barcode: l.barcode || "", aliases: [norm(l.receipt_name)].filter(Boolean), price
 save("items", newId(), data).catch(() => {}); cr++;
 }
 try {
-if ((up || cr) && rc.total > 0) putDoc("receipts", newId(), { store: rs, date: rd, total: rc.total, category: "מזון וסופר", note: "", img: "", source: "stock", created: Date.now(), by: auth.currentUser?.email || "" }).catch(() => {});
+if ((up || cr) && rc.total > 0) putDoc("receipts", newId(), { store: rs, date: rd, total: rc.total, category: "מזון וסופר", note: "", img: "", source: "stock", items_n: up + cr, names: [...add.keys()].map(id => items.find(x => x.id === id)?.name).concat(news.map(n => (n.l.newName || n.l.clean_name || "").trim())).filter(Boolean).slice(0, 60), created: Date.now(), by: auth.currentUser?.email || "" }).catch(() => {});
 } catch {}
 let crossed = 0;
 try {
@@ -1341,6 +1368,7 @@ el("h3",{style:"margin:6px 0 0;font-size:.95rem",text:"מצרכים"}), ...ingRo
 (cur.steps || []).length ? el("h3",{style:"margin:6px 0 0;font-size:.95rem",text:"הכנה"}) : null,
 (cur.steps || []).length ? el("ol",{style:"margin:0;padding-inline-start:20px;display:grid;gap:6px"}, cur.steps.map(t => el("li",{text:t}))) : null,
 cur.note ? el("div",{class:"hint",text:cur.note}) : null,
+(cur.steps || []).length ? el("button",{class:"btn primary",type:"button",text:"👨‍🍳 מצב בישול",onclick:()=>openCookMode(cur, s, mult)}) : null,
 el("button",{class:"btn primary",type:"button",text:"בישלתי: הורדה מהמלאי",onclick:()=>openCooked(cur, s, mult)}),
 el("div",{class:"sheet-actions"}, el("div",{style:"display:flex;gap:8px"}, el("button",{class:"btn",type:"button",text:"עריכה",onclick:()=>{ $("#rv-overlay").hidden = true; openRcpAdd(cur); }})),
 el("button",{class:"btn danger",type:"button",text:"מחיקה",onclick:async function(){ if (!this.classList.contains("armed")){ this.classList.add("armed"); this.textContent = "לחצו שוב למחיקה"; return; } $("#rv-overlay").hidden = true; await removeDoc("recipes", cur.id, "המתכון נמחק"); }}))
@@ -1530,7 +1558,7 @@ el("span",{text:new Date(+m.slice(0,4), +m.slice(5) - 1, 1).toLocaleDateString("
 const rows = inM.length ? el("div",{class:"list"}, inM.map(r => el("button",{type:"button",class:"shop-row",style:"width:100%;text-align:start;background:none;border-inline:0;border-bottom:0;font:inherit;color:inherit",onclick:()=>openGeneral(r)},
 el("div",{class:"grow"}, el("div",{style:"font-weight:700",text:r.store || "ללא שם חנות"}), el("div",{class:"meta"}, el("span",{text:r.date ? fmtDate(r.date) : ""}), el("span",{class:"pill ok",text:r.category || "אחר"}), r.img ? el("span",{class:"pill ok",text:"יש תמונה"}) : null)),
 el("b",{text:money(Number(r.total) || 0)})))) : el("div",{class:"list"}, el("div",{class:"empty",text:"אין קבלות בחודש הזה."}));
-host.replaceChildren(...[el("button",{class:"btn primary wr",type:"button",text:"+ הוספת קבלה",onclick:()=>openGeneral()}), nav, summary, catBars, storeLine, rows, trend].filter(Boolean));
+host.replaceChildren(...[el("button",{class:"btn primary wr",type:"button",text:"+ הוספת קבלה",onclick:()=>openGeneral()}), el("button",{class:"btn",type:"button",text:"🧾 יומן קניות",onclick:()=>openLog()}), nav, summary, catBars, storeLine, rows, trend].filter(Boolean));
 }
 function thumbOf(file){
 return loadImage(file).then(({ img, url }) => { let out = ""; for (const [side, q] of [[900, .6], [700, .5], [520, .45]]){ out = toCanvas(img, side, false).toDataURL("image/jpeg", q); if (out.length < 420000) break; } URL.revokeObjectURL(url); return out.length < 480000 ? out : ""; }).catch(() => "");
@@ -1745,6 +1773,135 @@ if (shopNew.length){ clearTimeout(shopT); shopT = setTimeout(announce, 1500); }
 }, onErr));
 });
 }
+
+/* ---------- multi add: voice + paste ---------- */
+function parseShopText(txt){
+const seen = new Set(), out = [];
+for (let line of String(txt || "").split(/\r?\n/)){
+line = line.replace(/^\[[^\]]*\]\s*[^:]{1,25}:\s*/, "");
+if (/^\s*(רשימת קניות|קניות)\s*:?\s*$/.test(line)) continue;
+for (let p of line.split(/[,،;]+|\sוגם\s/)){
+p = p.replace(/^\s*(?:\d+[.)]\s+|[-–—•*·▪●✓✔☐☑✅]+\s*)/, "").replace(/^\[.\]\s*/, "").trim();
+if (p.length < 2) continue;
+p = p.slice(0, 80);
+const k = p.toLowerCase(); if (seen.has(k)) continue; seen.add(k); out.push(p);
+}
+}
+return out;
+}
+let muRec = null;
+function muCount(){ const n = parseShopText($("#mu-text").value).length; $("#mu-count").textContent = n ? `יתווספו ${n} מוצרים` : ""; }
+function muStop(){ try { muRec && muRec.stop(); } catch {} muRec = null; $("#mu-mic").textContent = "🎤 הכתבה"; }
+$("#mu-open").onclick = () => { $("#mu-text").value = ""; muCount(); $("#mu-overlay").hidden = false; };
+$("#mu-close").onclick = () => { muStop(); $("#mu-overlay").hidden = true; };
+$("#mu-text").addEventListener("input", muCount);
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (!SR) $("#mu-mic").hidden = true;
+$("#mu-mic").onclick = () => {
+if (muRec){ muStop(); return; }
+try {
+const r = new SR(); r.lang = "he-IL"; r.continuous = true; r.interimResults = false;
+r.onresult = e => { const ta = $("#mu-text"); for (let i = e.resultIndex; i < e.results.length; i++){ if (e.results[i].isFinal){ const t = e.results[i][0].transcript.trim(); if (t) ta.value += (ta.value && !ta.value.endsWith("\n") ? "\n" : "") + t; } } muCount(); };
+r.onerror = ev => { muStop(); toast(ev.error === "not-allowed" ? "צריך לאשר גישה למיקרופון" : "ההכתבה נעצרה"); };
+r.onend = () => { if (muRec === r) muStop(); };
+r.start(); muRec = r; $("#mu-mic").textContent = "⏹ עצירה";
+} catch { toast("הכתבה לא זמינה במכשיר הזה"); }
+};
+$("#mu-paste").onclick = async () => {
+try { const t = await navigator.clipboard.readText(); if (!t) return toast("אין מה להדביק"); const ta = $("#mu-text"); ta.value += (ta.value ? "\n" : "") + t; muCount(); }
+catch { toast("לא הצלחתי לקרוא את הלוח. אפשר ללחוץ ארוך בתיבה ולהדביק"); $("#mu-text").focus(); }
+};
+$("#mu-add").onclick = async function(){
+const list = parseShopText($("#mu-text").value);
+if (!list.length) return toast("אין מה להוסיף");
+const have = new Set(extras.filter(x => !x.done).map(x => (x.text || "").toLowerCase()));
+const fresh = list.filter(t => !have.has(t.toLowerCase()));
+this.disabled = true; muStop();
+const u = auth.currentUser;
+for (const t of fresh) await save("shop", newId(), { text: t, done: false, created: Date.now(), by: u?.email || "", byName: (u?.displayName || "").split(" ")[0] }).catch(() => {});
+this.disabled = false; $("#mu-overlay").hidden = true;
+toast(fresh.length ? `נוספו ${fresh.length} מוצרים` + (list.length > fresh.length ? ` (${list.length - fresh.length} כבר ברשימה)` : "") : "הכל כבר ברשימה");
+};
+
+/* ---------- cooking mode ---------- */
+let ckWake = null, ckTimers = [], ckIdx = 0, ckShowIng = false, ckCtx = null;
+function ckBeep(){
+try { navigator.vibrate && navigator.vibrate([400,150,400,150,400]); } catch {}
+try { ckCtx = ckCtx || new (window.AudioContext || window.webkitAudioContext)(); for (let i = 0; i < 3; i++){ const o = ckCtx.createOscillator(), g = ckCtx.createGain(); o.connect(g); g.connect(ckCtx.destination); o.frequency.value = 880; g.gain.value = .3; o.start(ckCtx.currentTime + i * .5); o.stop(ckCtx.currentTime + i * .5 + .3); } } catch {}
+}
+function ckFind(text){
+const out = [], re = /(\d+(?:[.,]\d+)?)(?:\s*[-–]\s*\d+)?\s*(דקות|דקה|שעות|שעה|שניות)/g; let m;
+while ((m = re.exec(text))){ const n = parseFloat(m[1].replace(",", ".")), u = m[2]; const sec = u.startsWith("שע") ? n * 3600 : u.startsWith("שנ") ? n : n * 60; if (sec > 0 && sec <= 86400) out.push({ label: m[0], sec: Math.round(sec) }); }
+if (/חצי שעה/.test(text)) out.push({ label: "חצי שעה", sec: 1800 });
+if (/רבע שעה/.test(text)) out.push({ label: "רבע שעה", sec: 900 });
+return out;
+}
+const ckFmt = t => { const m = Math.floor(t / 60), s = t % 60; return (m >= 60 ? Math.floor(m / 60) + ":" + String(m % 60).padStart(2, "0") : m) + ":" + String(s).padStart(2, "0"); };
+async function ckLock(){ try { if (navigator.wakeLock) ckWake = await navigator.wakeLock.request("screen"); } catch {} }
+function ckClose(){
+$("#ckm-overlay").hidden = true; ckTimers.forEach(t => clearInterval(t.h)); ckTimers = [];
+try { ckWake && ckWake.release(); } catch {} ckWake = null;
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("#ckm-overlay").hidden) ckLock(); });
+function openCookMode(cur, st, mult){
+const steps = cur.steps || []; if (!steps.length) return;
+ckIdx = 0; ckShowIng = false; ckTimers.forEach(t => clearInterval(t.h)); ckTimers = [];
+$("#rv-overlay").hidden = true; $("#ckm-overlay").hidden = false; ckLock();
+const draw = () => {
+const host = $("#ckm"), text = steps[ckIdx], tms = ckFind(text);
+const timerEls = tms.map(t => {
+const key = ckIdx + ":" + t.label, ex = ckTimers.find(x => x.key === key);
+const b = el("button",{class:"btn",type:"button"});
+const paint = () => { b.textContent = ex_() ? (ex_().left > 0 ? "⏱ " + ckFmt(ex_().left) + " (לחיצה לביטול)" : "✓ הסתיים") : "⏱ טיימר " + t.label; };
+const ex_ = () => ckTimers.find(x => x.key === key);
+b.onclick = () => {
+const cu = ex_();
+if (cu){ clearInterval(cu.h); ckTimers = ckTimers.filter(x => x !== cu); paint(); return; }
+const o = { key, left: t.sec, h: 0 };
+o.h = setInterval(() => { o.left--; if (o.left <= 0){ clearInterval(o.h); o.left = 0; ckBeep(); toast("⏱ הטיימר הסתיים: " + t.label, 8000); } paint(); }, 1000);
+ckTimers.push(o); paint();
+};
+paint(); return b;
+});
+host.replaceChildren(...[
+el("div",{style:"display:flex;justify-content:space-between;align-items:center;gap:8px"}, el("b",{style:"font-size:1.1rem",text:cur.title || "מתכון"}), el("button",{class:"btn ghost",type:"button",text:"יציאה",onclick:ckClose})),
+el("div",{class:"ck-bar"}, el("i",{style:"width:" + Math.round((ckIdx + 1) / steps.length * 100) + "%"})),
+el("div",{class:"hint",text:`שלב ${ckIdx + 1} מתוך ${steps.length}`}),
+ckShowIng ? el("div",{style:"display:grid;gap:6px;font-size:1.15rem;flex:1;align-content:start"}, ...st.list.map(x => el("div",{text:"• " + ingLine(x.g, mult)}))) : el("div",{class:"ck-step",text}),
+timerEls.length && !ckShowIng ? el("div",{class:"ck-tm"}, ...timerEls) : null,
+el("button",{class:"btn",type:"button",text:ckShowIng ? "חזרה לשלב" : "📋 מצרכים",onclick:()=>{ ckShowIng = !ckShowIng; draw(); }}),
+el("div",{class:"ck-nav"},
+el("button",{class:"btn",type:"button",text:"→ הקודם",disabled:ckIdx === 0,onclick:()=>{ ckIdx--; ckShowIng = false; draw(); }}),
+ckIdx < steps.length - 1 ? el("button",{class:"btn primary",type:"button",text:"הבא ←",onclick:()=>{ ckIdx++; ckShowIng = false; draw(); }})
+: el("button",{class:"btn primary",type:"button",text:"סיימתי ✓",onclick:()=>{ ckClose(); openRecipe(cur); }}))
+].filter(Boolean));
+};
+draw();
+}
+
+/* ---------- shopping log ---------- */
+function openLog(){
+const trips = receipts.filter(r => r.source === "stock" || r.category === "מזון וסופר").sort((a,b) => (b.date || "").localeCompare(a.date || ""));
+const body = $("#lg-body");
+if (!trips.length){ body.replaceChildren(el("div",{class:"hint",text:"עוד אין קניות ביומן. אחרי סריקת קבלת סופר היא תופיע כאן."})); $("#lg-overlay").hidden = false; return; }
+const ym = todayStr().slice(0,7), thisM = trips.filter(r => (r.date || "").startsWith(ym));
+const sum = thisM.reduce((a,r) => a + (Number(r.total) || 0), 0);
+const rows = trips.slice(0, 60).map((r, i) => {
+const prev = trips.slice(i + 1, i + 4).map(x => Number(x.total) || 0).filter(x => x > 0);
+const avg = prev.length ? prev.reduce((a,b) => a + b, 0) / prev.length : 0, t = Number(r.total) || 0;
+const pct = avg > 0 ? Math.round((t - avg) / avg * 100) : null;
+const names = Array.isArray(r.names) && r.names.length ? r.names.join(", ") : "";
+return el("div",{class:"lg-row"},
+el("div",{style:"display:flex;justify-content:space-between;gap:8px"}, el("b",{text:(r.store || "קנייה")}), el("b",{text:money(t)})),
+el("div",{class:"hint",text:[r.date ? fmtDate(r.date) : "", r.items_n ? r.items_n + " מוצרים" : ""].filter(Boolean).join(" · ")}),
+pct !== null && Math.abs(pct) >= 3 ? el("div",{class:pct > 0 ? "lg-up" : "lg-down",text:(pct > 0 ? "▲ " : "▼ ") + Math.abs(pct) + "% מהממוצע של הקניות הקודמות"}) : null,
+names ? el("details",{}, el("summary",{text:"מה נקנה"}), el("div",{class:"hint",text:names})) : null);
+});
+body.replaceChildren(...[el("div",{class:"notice",text:`החודש: ${thisM.length} קניות · ${money(sum)}`}), ...rows].filter(Boolean));
+$("#lg-overlay").hidden = false;
+}
+$("#lg-close").onclick = () => { $("#lg-overlay").hidden = true; };
+$("#lg-overlay").addEventListener("click", e => { if (e.target.id === "lg-overlay") $("#lg-overlay").hidden = true; });
 })();
 </script>
 </body>
