@@ -91,7 +91,7 @@ body[data-tab="rcpt"]{--bg:#eaf6fc;--surface-2:#d3ebf7;--line:#c3e1f1}
 .chip[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 select.sort{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 12px}
 .notice{background:var(--accent-soft);border-radius:var(--r);padding:10px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:.95rem}
-.shelf{display:grid;gap:14px}
+.shelf{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
 .group h3{margin:0 0 6px;font-size:.8rem;letter-spacing:.06em;color:var(--muted);font-weight:700}
 .list{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
 .row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 14px;border-top:1px solid var(--line)}
@@ -160,7 +160,9 @@ select.sort{border:1px solid var(--line);background:var(--surface);border-radius
 .gate-card p{margin:0;color:var(--muted)}
 .gbtn{display:inline-flex;align-items:center;gap:10px;padding:12px 22px;font-size:1.05rem}
 .gbtn svg{width:20px;height:20px}
-.account{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:.9rem}
+.account{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:.9rem;flex-wrap:wrap;max-width:100%;min-width:0}
+.account .btn{padding-inline:12px}
+html,body{overflow-x:clip;max-width:100vw}
 .account img{width:32px;height:32px;border-radius:50%}
 .rc-row{display:grid;gap:8px;padding:12px 0;border-top:1px solid var(--line)}
 .rc-row:first-child{border-top:0}
@@ -1081,7 +1083,7 @@ console.error(err);
 let msg = String((err && (err.message || err.code)) || err || "").slice(0, 200);
 let ac = "אתחול App Check: " + (acErr ? "נכשל (" + acErr.slice(0,120) + ")" : appCheck ? "הצליח" : "לא בוצע");
 if (appCheck){ try { const t = await acMod.getToken(appCheck, false); ac += " · טוקן: " + (t && t.token ? "התקבל" : "ריק"); } catch(e2){ ac += " · טוקן נכשל: " + String((e2 && (e2.code || e2.message)) || e2).slice(0,160); } }
-msg += " | " + ac + " | גרסה 32";
+msg += " | " + ac + " | גרסה 33";
 st.replaceChildren(el("div",{class:"scan-result err"}, el("strong",{text:errText(err)}), msg ? el("small",{text:msg}) : null));
 $("#rc-start").hidden = false;
 } finally { rcBusy = false; }
