@@ -77,6 +77,17 @@ body[data-tab="rcpt"]{--bg:#eaf6fc;--surface-2:#d3ebf7;--line:#c3e1f1}
 :root:not([data-theme="light"]) #view-rcpt{--accent:#5eb8e8;--accent-ink:#06202e;--t1:#16344a;--t1i:#9fd3f2;--muted:#9db8c5;--ink:#e4ebe5}}
 :root[data-theme="dark"] body[data-tab="rcpt"]{--bg:#0f1c26;--surface-2:#1b3342;--line:#27424f}
 :root[data-theme="dark"] #view-rcpt{--accent:#5eb8e8;--accent-ink:#06202e;--t1:#16344a;--t1i:#9fd3f2;--muted:#9db8c5;--ink:#e4ebe5}
+body[data-tab="home"] #stats,body[data-tab="home"] #notice,body[data-tab="home"] #fab-bar{display:none!important}
+body[data-tab="home"]{--bg:#f4f1fb;--surface-2:#e3dcf5;--line:#d6cdee}
+#view-home{--accent:#6a3fd0;--accent-ink:#fff;--t1:#dcd0fa;--t1i:#3a1f8a;--muted:#5d4f87;--ink:#231a3d}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) body[data-tab="home"]{--bg:#17121f;--surface-2:#2a2240;--line:#3a3057}
+:root:not([data-theme="light"]) #view-home{--accent:#b69cff;--accent-ink:#1a0f33;--t1:#2c2350;--t1i:#d8c9ff;--muted:#b8aad9;--ink:#ece6fa}}
+:root[data-theme="dark"] body[data-tab="home"]{--bg:#17121f;--surface-2:#2a2240;--line:#3a3057}
+:root[data-theme="dark"] #view-home{--accent:#b69cff;--accent-ink:#1a0f33;--t1:#2c2350;--t1i:#d8c9ff;--muted:#b8aad9;--ink:#ece6fa}
+.hm-card{background:var(--surface);border-radius:16px;padding:12px 14px;display:grid;gap:8px}
+.hm-chip{display:inline-block;border-radius:999px;padding:2px 10px;font-size:.8rem;font-weight:700}
+.hm-good{background:var(--accent-soft);color:var(--ink)}.hm-hit{background:var(--bad-bg);color:var(--bad)}
+.hm-row{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding:5px 0;font-size:.9rem}
 .rsum{background:var(--t1);color:var(--t1i);border-radius:16px;padding:14px 16px;display:grid;gap:2px}.rsum b{font-family:var(--display);font-weight:400;font-size:1.9rem;line-height:1.2}.rsum span{font-weight:600;font-size:.9rem}
 .stat[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 @media (max-width:480px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -206,6 +217,7 @@ body.ro .row .btn.ghost{display:none!important}
 <button class="tab" role="tab" id="tab-shop" aria-selected="false">רשימת קניות</button>
 <button class="tab" role="tab" id="tab-rcpt" aria-selected="false">קבלות</button>
 <button class="tab" role="tab" id="tab-rcp" aria-selected="false">מתכונים</button>
+<button class="tab" role="tab" id="tab-home" aria-selected="false">🏠 קניות כלליות</button>
 </div>
 <div id="notice"></div>
 <div id="talk" class="talk" hidden role="button" tabindex="0" aria-label="הודעה מהמזווה, לחיצה להודעה אחרת"></div>
@@ -223,6 +235,9 @@ body.ro .row .btn.ghost{display:none!important}
 </div>
 <div class="chips" id="loc-chips"></div>
 <div id="stock-list" class="shelf"></div>
+</section>
+<section id="view-home" class="shelf" hidden>
+<div id="home-body" style="display:grid;gap:14px"></div>
 </section>
 <section id="view-rcp" class="shelf" hidden>
 <div id="rcp-body" style="display:grid;gap:14px"></div>
@@ -417,6 +432,12 @@ body.ro .row .btn.ghost{display:none!important}
 </div>
 </div>
 <div id="pt-pop" hidden></div>
+<div class="overlay" id="hm-overlay" hidden dir="rtl" lang="he">
+<div class="sheet" role="dialog" aria-labelledby="hm-title">
+<h2 id="hm-title"></h2>
+<form id="hm-form" style="display:grid;gap:12px" autocomplete="off"></form>
+</div>
+</div>
 <div class="overlay" id="ask-overlay" hidden dir="rtl" lang="he">
 <div class="sheet" role="dialog" aria-labelledby="ask-title" style="min-height:70vh;align-content:start">
 <h2 id="ask-title">💬 שאל את המזווה</h2>
@@ -515,7 +536,7 @@ const CAT_HUE = {"יבשים":38,"שימורים":12,"מוצרי חלב":215,"ב
 const UNITS = ["יח׳","אריזה","ק״ג","גרם","ליטר","מ״ל","בקבוק","קופסה"];
 const SOON = 3; // days
 let mode = "loading", db = null;
-let items = [], extras = [], recipes = [], rcpErr = false, plans = [], planErr = false, metas = [];
+let items = [], extras = [], recipes = [], rcpErr = false, plans = [], planErr = false, metas = [], homes = [], homeErr = false, hMonth = "", hSeg = "buys";
 const pending = new Map(); // id -> qty awaiting write
 const timers = new Map();
 const ui = { tab: "stock", loc: "הכל", focus: null, q: "", sort: "urgent", editId: null };
@@ -564,7 +585,7 @@ function fmtQty(n){ return Number.isInteger(n) ? String(n) : n.toFixed(1).replac
 const DEMO = new URLSearchParams(location.search).has("demo");
 /* אנשים עם גישה לצפייה בלבד: מוסיפים את המייל גם כאן וגם בחוקי Firestore */
 const VIEWERS = [];
-const collArr = c => c === "items" ? items : c === "shop" ? extras : c === "recipes" ? recipes : c === "plan" ? plans : c === "meta" ? metas : receipts;
+const collArr = c => c === "items" ? items : c === "shop" ? extras : c === "recipes" ? recipes : c === "plan" ? plans : c === "meta" ? metas : c === "home" ? homes : receipts;
 function demoPut(coll, id, data){
 const arr = collArr(coll);
 const row = { id, ...data }, i = arr.findIndex(x => x.id === id);
@@ -609,9 +630,11 @@ $("#view-stock").hidden = ui.tab !== "stock";
 $("#view-shop").hidden = ui.tab !== "shop";
 $("#view-rcpt").hidden = ui.tab !== "rcpt";
 $("#tab-rcpt").setAttribute("aria-selected", ui.tab === "rcpt");
+$("#view-home").hidden = ui.tab !== "home";
+$("#tab-home").setAttribute("aria-selected", ui.tab === "home");
 $("#view-rcp").hidden = ui.tab !== "rcp";
 $("#tab-rcp").setAttribute("aria-selected", ui.tab === "rcp");
-if (ui.tab === "stock") renderStock(); else if (ui.tab === "shop") renderShop(); else if (ui.tab === "rcp") renderRecipes(); else renderReceipts();
+if (ui.tab === "stock") renderStock(); else if (ui.tab === "shop") renderShop(); else if (ui.tab === "rcp") renderRecipes(); else if (ui.tab === "home") renderHome(); else renderReceipts();
 }
 function renderStats(){
 let expired=0, soon=0, low=0;
@@ -1083,7 +1106,7 @@ console.error(err);
 let msg = String((err && (err.message || err.code)) || err || "").slice(0, 200);
 let ac = "אתחול App Check: " + (acErr ? "נכשל (" + acErr.slice(0,120) + ")" : appCheck ? "הצליח" : "לא בוצע");
 if (appCheck){ try { const t = await acMod.getToken(appCheck, false); ac += " · טוקן: " + (t && t.token ? "התקבל" : "ריק"); } catch(e2){ ac += " · טוקן נכשל: " + String((e2 && (e2.code || e2.message)) || e2).slice(0,160); } }
-msg += " | " + ac + " | גרסה 33";
+msg += " | " + ac + " | גרסה 34";
 st.replaceChildren(el("div",{class:"scan-result err"}, el("strong",{text:errText(err)}), msg ? el("small",{text:msg}) : null));
 $("#rc-start").hidden = false;
 } finally { rcBusy = false; }
@@ -1191,6 +1214,7 @@ $("#tab-stock").onclick = () => { ui.tab = "stock"; render(); };
 $("#tab-shop").onclick = () => { ui.tab = "shop"; render(); };
 $("#tab-rcpt").onclick = () => { ui.tab = "rcpt"; render(); };
 $("#tab-rcp").onclick = () => { ui.tab = "rcp"; render(); };
+$("#tab-home").onclick = () => { ui.tab = "home"; render(); };
 $("#q").addEventListener("input", e => { ui.q = e.target.value; renderStock(); });
 $("#sort").addEventListener("change", e => { ui.sort = e.target.value; renderStock(); });
 $("#extra-form").addEventListener("submit", async e => {
@@ -1785,7 +1809,7 @@ $("#bk-close").onclick = () => { $("#bk-overlay").hidden = true; };
 $("#bk-overlay").addEventListener("click", e => { if (e.target.id === "bk-overlay") $("#bk-overlay").hidden = true; });
 const stamp = () => todayStr();
 $("#bk-csv").onclick = () => deliverFile(`mezave-${stamp()}.csv`, "text/csv", buildCsv());
-$("#bk-json").onclick = () => deliverFile(`mezave-backup-${stamp()}.json`, "application/json", JSON.stringify({ app: "mezave", exported: new Date().toISOString(), items: items.map(({...r}) => r), shop: extras.map(({...r}) => r) }, null, 1));
+$("#bk-json").onclick = () => deliverFile(`mezave-backup-${stamp()}.json`, "application/json", JSON.stringify({ app: "mezave", exported: new Date().toISOString(), items: items.map(({...r}) => r), shop: extras.map(({...r}) => r), home: homes.map(({...r}) => r) }, null, 1));
 async function handleShared(){
 try {
 if (!("caches" in window)) return;
@@ -1827,6 +1851,11 @@ const rc1 = (o, store, total, category, note = "") => ({ id: newId(), store, dat
 receipts.push(rc1(-2,"שופרסל דיל",286.4,"מזון וסופר"), rc1(-5,"סונול",190,"דלק ורכב"), rc1(-9,"סופר-פארם",162.9,"בריאות"), rc1(-12,"קפה גרג",58,"מסעדות וקפה"), rc1(-16,"רמי לוי",412.7,"מזון וסופר"), rc1(-23,"הום סנטר",249,"בית ותחזוקה","ברז ומברשות"),
 rc1(-33,"שופרסל דיל",301.2,"מזון וסופר"), rc1(-38,"פז",175,"דלק ורכב"), rc1(-44,"קסטרו",329,"ביגוד והנעלה"), rc1(-52,"רמי לוי",380.5,"מזון וסופר"),
 rc1(-64,"שופרסל דיל",268,"מזון וסופר"), rc1(-70,"סונול",205,"דלק ורכב"), rc1(-77,"איקאה",540,"בית ותחזוקה"), rc1(-85,"רמי לוי",351.3,"מזון וסופר"));
+const hb = (o, name, price, store, category) => ({ id: newId(), kind: "buy", name, price, store, date: dd(o), category, note: "", created: Date.now() - o * 1000 });
+homes.push(hb(-2,"מייבש שיער",289,"איקאה","מכשירי חשמל"), hb(-4,"כרית נוי x2",120,"הום סנטר","ריהוט וקישוט"), hb(-9,"מחבת גריל",190,"ACE","כלי בית"), hb(-12,"מטליות וספוגים",64,"סופר-פארם","ניקיון"), hb(-20,"מנורת שולחן",210,"איקאה","ריהוט וקישוט"), hb(-33,"מקדחה",340,"ACE","כלי עבודה ותיקונים"), hb(-41,"סט מצעים",260,"זארה הום","מצעים וטקסטיל"));
+homes.push({ id: newId(), kind: "track", name: "שואב אבק רובוטי", target: 1100, status: "open", created: Date.now(), prices: [{ d: dd(-20), s: "סופר-פארם", p: 1390 }, { d: dd(-14), s: "איביי ישראל", p: 1300 }, { d: dd(-9), s: "KSP", p: 1250 }, { d: dd(-6), s: "איביי ישראל", p: 1260 }, { d: dd(-3), s: "KSP", p: 1190 }] },
+{ id: newId(), kind: "track", name: "מזרן זוגי", target: 1900, status: "open", created: Date.now(), prices: [{ d: dd(-10), s: "דורמינו", p: 2100 }, { d: dd(-2), s: "דורמינו", p: 1850 }] },
+{ id: newId(), kind: "track", name: "מקדחה סוללה", target: 0, status: "open", created: Date.now(), prices: [] });
 const rcpD = (title, time, ings, steps) => ({ id: newId(), title, time_min: time, servings: 4, ingredients: ings.map(([name, qty, unit]) => ({ name, qty, unit, staple: STAPLES.includes(name) })), steps, note: "", links: {}, source: "demo", created: Date.now(), updated: Date.now() });
 recipes.push(
 rcpD("שקשוקה", 25, [["ביצים",4,"יח׳"],["עגבניות",4,"יח׳"],["רסק עגבניות",1,"יח׳"],["בצל",1,"יח׳"],["מלח",null,""]], ["מטגנים בצל בשמן.","מוסיפים עגבניות ורסק ומבשלים 10 דקות.","יוצרים גומחות ושוברים ביצים. מכסים ומבשלים עד שהביצים מוכנות."]),
@@ -1840,7 +1869,7 @@ render();
 if (DEMO) startDemo(); else {
 getRedirectResult(auth).catch(() => {});
 onAuthStateChanged(auth, user => {
-unsubs.forEach(u => u()); unsubs = []; items = []; extras = []; receipts = []; rcptErr = false; recipes = []; rcpErr = false; plans = []; planErr = false; metas = [];
+unsubs.forEach(u => u()); unsubs = []; items = []; extras = []; receipts = []; rcptErr = false; recipes = []; rcpErr = false; plans = []; planErr = false; metas = []; homes = []; homeErr = false;
 if (!user){ showGate("ניהול המלאי של הבית, משותף לכל בני הבית.", { login: true }); return; }
 document.body.classList.toggle("ro", VIEWERS.map(v => v.toLowerCase()).includes(String(user.email || "").toLowerCase()));
 const a = $("#avatar"); if (user.photoURL){ a.src = user.photoURL; a.hidden = false; } else a.hidden = true;
@@ -1854,6 +1883,7 @@ unsubs.push(onSnapshot(collection(fs, "items"), snap => { items = snap.docs.map(
 unsubs.push(onSnapshot(collection(fs, "plan"), snap => { plans = snap.docs.map(d => ({ id: d.id, ...d.data() })); planErr = false; if ($("#pl-overlay") && !$("#pl-overlay").hidden) renderPlan(); }, e => { planErr = true; }));
 unsubs.push(onSnapshot(collection(fs, "recipes"), snap => { recipes = snap.docs.map(d => ({ id: d.id, ...d.data() })); rcpErr = false; render(); }, e => { rcpErr = true; if (ui.tab === "rcp") render(); }));
 unsubs.push(onSnapshot(collection(fs, "receipts"), snap => { receipts = snap.docs.map(d => ({ id: d.id, ...d.data() })); rcptErr = false; if (ui.tab === "rcpt") render(); }, e => { rcptErr = true; if (ui.tab === "rcpt") render(); }));
+unsubs.push(onSnapshot(collection(fs, "home"), snap => { homes = snap.docs.map(d => ({ id: d.id, ...d.data() })); homeErr = false; if (ui.tab === "home") render(); }, e => { homeErr = true; if (ui.tab === "home") render(); }));
 let metaFirst = true, tripSeen = 0;
 unsubs.push(onSnapshot(collection(fs, "meta"), snap => {
 metas = snap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -2091,7 +2121,7 @@ $("#bd-clear").onclick = async () => { await save("meta", "settings", { budget: 
 /* ---------- points & weekly treat ---------- */
 const WEEK_GOAL = 40;
 const HOUSE = ["shalevraz555@gmail.com", "shlomitraz5@gmail.com"];
-const PTS = { shopadd: [1, "הוספה לרשימת קניות", 5], newitem: [2, "מוצר חדש במלאי", 8], expiry: [3, "השלמת תוקף למוצר", 8], receipt: [10, "סריקת קבלת סופר", 3], grecpt: [3, "הוספת קבלה", 5], store: [5, "קנייה במצב בסופר (+1 לכל מוצר, עד 10)", 2], cook: [5, "בישלתי", 4], count: [8, "ספירת מלאי", 1], recipe: [4, "מתכון חדש", 3] };
+const PTS = { shopadd: [1, "הוספה לרשימת קניות", 5], newitem: [2, "מוצר חדש במלאי", 8], expiry: [3, "השלמת תוקף למוצר", 8], receipt: [10, "סריקת קבלת סופר", 3], grecpt: [3, "הוספת קבלה", 5], store: [5, "קנייה במצב בסופר (+1 לכל מוצר, עד 10)", 2], cook: [5, "בישלתי", 4], count: [8, "ספירת מלאי", 1], recipe: [4, "מתכון חדש", 3], homebuy: [2, "תיעוד קנייה לבית", 3] };
 const ptEvents = () => metas.filter(x => x.kind === "pt" && x.email);
 const ymdOf = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 const ptWeek = day => { const [y, m, d] = day.split("-").map(Number), x = new Date(y, m - 1, d); x.setDate(x.getDate() - x.getDay()); return ymdOf(x); };
@@ -2425,6 +2455,138 @@ if (next === "auto") document.documentElement.removeAttribute("data-theme"); els
 paintTheme(); toast({ auto: "מצב תצוגה: לפי הטלפון", dark: "מצב תצוגה: כהה", light: "מצב תצוגה: בהיר" }[next]);
 };
 paintTheme();
+
+/* ---------- general home purchases ---------- */
+const HCATS = ["מכשירי חשמל", "ריהוט וקישוט", "כלי בית", "ניקיון", "כלי עבודה ותיקונים", "מצעים וטקסטיל", "פנאי וצעצועים", "אחר"];
+const HICON = { "מכשירי חשמל": "🔌", "ריהוט וקישוט": "🛋️", "כלי בית": "🍳", "ניקיון": "🧽", "כלי עבודה ותיקונים": "🔧", "מצעים וטקסטיל": "🛏️", "פנאי וצעצועים": "🧸", "אחר": "📦" };
+function trackBest(t){
+const last = new Map();
+for (const e of [...(t.prices || [])].sort((a, b) => (a.d || "").localeCompare(b.d || ""))) last.set(e.s || "?", e);
+const arr = [...last.values()].sort((a, b) => a.p - b.p);
+return { best: arr[0] || null, stores: arr };
+}
+function svgEl(tag, attrs){ const n = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) n.setAttribute(k, attrs[k]); return n; }
+function sparkline(series, target){
+const W = 330, H = 70, pad = 8, ps = series.map(x => x.p);
+let lo = Math.min(...ps, target > 0 ? target : Infinity), hi = Math.max(...ps); if (hi === lo){ hi += 1; lo -= 1; }
+const X = i => W - pad - (series.length === 1 ? 0 : i * (W - 2 * pad) / (series.length - 1)), Y = v => pad + (hi - v) / (hi - lo) * (H - 2 * pad);
+const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", height: String(H), role: "img", "aria-label": "גרף שינוי מחיר" });
+if (target > 0) svg.appendChild(svgEl("line", { x1: 0, x2: W, y1: Y(target), y2: Y(target), stroke: "var(--bad)", "stroke-dasharray": "4 4", "stroke-width": 1.5 }));
+svg.appendChild(svgEl("polyline", { fill: "none", stroke: "var(--accent)", "stroke-width": 3, "stroke-linejoin": "round", points: series.map((x, i) => X(i) + "," + Y(x.p)).join(" ") }));
+series.forEach((x, i) => svg.appendChild(svgEl("circle", { cx: X(i), cy: Y(x.p), r: i === series.length - 1 ? 5 : 3, fill: "var(--accent)" })));
+return svg;
+}
+function renderHome(){
+const host = $("#home-body");
+if (!hMonth) hMonth = todayStr().slice(0, 7);
+if (homeErr){ host.replaceChildren(el("div",{class:"notice",text:"כדי לשמור כאן נתונים צריך לעדכן את חוקי האבטחה של Firebase פעם אחת (נוספה הקבוצה home). ההוראות בהודעה שקיבלתם."})); return; }
+const seg = el("div",{class:"filters"}, ...[["buys", "קניות"], ["track", "מעקב מחירים"]].map(([k, t]) => el("button",{class:"btn" + (hSeg === k ? " primary" : ""),type:"button","aria-pressed":hSeg === k,text:t,onclick:()=>{ hSeg = k; render(); }})));
+host.replaceChildren(seg, hSeg === "track" ? homeTrackView() : homeBuysView());
+}
+function homeBuysView(){
+const buys = homes.filter(h => h.kind === "buy"), sum = a => a.reduce((t, r) => t + (Number(r.price) || 0), 0);
+const inM = buys.filter(r => (r.date || "").startsWith(hMonth)).sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.created || 0) - (a.created || 0));
+const total = sum(inM), prevTotal = sum(buys.filter(r => (r.date || "").startsWith(shiftMonth(hMonth, -1))));
+const nav = el("div",{style:"display:flex;align-items:center;justify-content:space-between;gap:8px"},
+el("button",{class:"btn",type:"button",text:"חודש קודם",onclick:()=>{ hMonth = shiftMonth(hMonth, -1); render(); }}),
+el("b",{style:"font-size:1.05rem",text:monthLabel(hMonth)}),
+el("button",{class:"btn",type:"button",text:"חודש הבא",onclick:()=>{ hMonth = shiftMonth(hMonth, 1); render(); }}));
+const summary = el("div",{class:"rsum"}, el("b",{text:money(total)}), el("span",{text:`${inM.length} קניות` + (prevTotal ? ` · חודש קודם ${money(prevTotal)}` : "")}));
+const byCat = new Map(); for (const r of inM) byCat.set(r.category || "אחר", (byCat.get(r.category || "אחר") || 0) + (Number(r.price) || 0));
+const cats = [...byCat].sort((a, b) => b[1] - a[1]), cmax = Math.max(1, ...cats.map(c => c[1]));
+const bars = cats.length ? el("div",{style:"display:grid;gap:6px"}, ...cats.map(([k, v]) => el("div",{style:"display:grid;grid-template-columns:110px 1fr 70px;gap:8px;align-items:center;font-size:.9rem"}, el("span",{text:k}), el("div",{style:"background:var(--surface-2);border-radius:999px;height:14px;overflow:hidden"}, el("div",{style:`background:var(--accent);height:100%;width:${Math.round(v / cmax * 100)}%`})), el("b",{style:"text-align:end",text:money(v)})))) : null;
+const months = []; for (let i = 5; i >= 0; i--) months.push(shiftMonth(todayStr().slice(0, 7), -i));
+const mv = months.map(m => sum(buys.filter(r => (r.date || "").startsWith(m)))), mmax = Math.max(1, ...mv);
+const trend = buys.length ? el("div",{style:"display:grid;gap:6px"}, el("h3",{style:"margin:0;font-size:.9rem",text:"6 חודשים אחרונים"}), ...months.map((m, i) => el("div",{style:"display:grid;grid-template-columns:70px 1fr 70px;gap:8px;align-items:center;font-size:.85rem"}, el("span",{text:new Date(+m.slice(0, 4), +m.slice(5) - 1, 1).toLocaleDateString("he-IL", { month: "short" })}), el("div",{style:"background:var(--surface-2);border-radius:999px;height:12px;overflow:hidden"}, el("div",{style:`background:var(--accent);height:100%;width:${Math.round(mv[i] / mmax * 100)}%`})), el("span",{style:"text-align:end",text:mv[i] ? money(mv[i]) : "-"})))) : null;
+const rows = inM.length ? el("div",{class:"list"}, ...inM.map(r => el("button",{type:"button",class:"shop-row",style:"width:100%;text-align:start;background:none;border-inline:0;border-bottom:0;font:inherit;color:inherit",onclick:()=>openHomeBuy(r)},
+el("span",{"aria-hidden":"true",style:"font-size:1.4rem",text:HICON[r.category] || "📦"}),
+el("div",{class:"grow"}, el("div",{style:"font-weight:700",text:r.name || "קנייה"}), el("div",{class:"meta"}, el("span",{text:[r.store, r.date ? fmtDate(r.date) : ""].filter(Boolean).join(" · ")}), el("span",{class:"pill ok",text:r.category || "אחר"}), r.note ? el("span",{text:r.note}) : null)),
+el("b",{text:money(Number(r.price) || 0)})))) : el("div",{class:"list"}, el("div",{class:"empty",text:"אין קניות לבית בחודש הזה."}));
+return el("div",{style:"display:grid;gap:14px"}, el("button",{class:"btn primary wr",type:"button",text:"+ הוספת קנייה לבית",onclick:()=>openHomeBuy()}), nav, summary, bars, rows, trend);
+}
+function homeTrackView(){
+const all = homes.filter(h => h.kind === "track"), open = all.filter(t => t.status !== "bought"), done = all.filter(t => t.status === "bought");
+const hit = t => { const b = trackBest(t).best; return b && t.target > 0 && b.p <= t.target; };
+open.sort((a, b) => (hit(b) ? 1 : 0) - (hit(a) ? 1 : 0) || (b.created || 0) - (a.created || 0));
+const card = t => {
+const { best, stores } = trackBest(t), series = [...(t.prices || [])].sort((a, b) => (a.d || "").localeCompare(b.d || ""));
+const gap = best && t.target > 0 ? best.p - t.target : null;
+return el("div",{class:"hm-card"},
+el("div",{style:"display:flex;justify-content:space-between;align-items:center;gap:8px"}, el("b",{style:"font-size:1.05rem",text:t.name}),
+best ? el("span",{class:"hm-chip " + (hit(t) ? "hm-hit" : "hm-good"),text:hit(t) ? `הגיע ליעד! ${money(best.p)}` : `הכי זול: ${money(best.p)}`}) : el("span",{class:"hint",text:"עוד אין מחירים"})),
+t.target > 0 ? el("div",{class:"hint",text:`מחיר יעד: ${money(t.target)}` + (gap !== null && gap > 0 ? ` · עוד ${money(gap)} מהיעד` : "")}) : null,
+series.length >= 2 ? sparkline(series, t.target) : (series.length ? el("div",{class:"hint",text:"עם מחיר שני יופיע גרף"}) : null),
+...stores.map(e => el("div",{class:"hm-row"}, el("span",{text:e.s || "?"}), el("b",{text:`${money(e.p)} · ${e.d ? fmtDate(e.d) : ""}`}))),
+el("div",{style:"display:flex;gap:8px;flex-wrap:wrap"}, el("button",{class:"btn wr",type:"button",text:"+ מחיר שראיתי",onclick:()=>openHomePrice(t)}), el("button",{class:"btn primary wr",type:"button",text:"קניתי",onclick:()=>openHomeBuy(null, t)}), el("button",{class:"btn ghost wr",type:"button",text:"עריכה",onclick:()=>openHomeTrack(t)})));
+};
+return el("div",{style:"display:grid;gap:14px"}, el("button",{class:"btn primary wr",type:"button",text:"+ מוצר שאני רוצה לעקוב אחריו",onclick:()=>openHomeTrack()}),
+...(open.length ? open.map(card) : [el("div",{class:"list"}, el("div",{class:"empty",text:"עוד אין מוצרים במעקב. מוסיפים מוצר, ואז כל מחיר שראיתם בחנות נרשם כאן."}))]),
+done.length ? el("details",{}, el("summary",{style:"font-weight:700",text:`נקנו (${done.length})`}), el("div",{class:"list"}, ...done.map(t => el("div",{class:"shop-row"}, el("div",{class:"grow"}, el("div",{style:"font-weight:700",text:t.name}), el("div",{class:"meta",text:t.boughtOn ? "נקנה ב-" + fmtDate(t.boughtOn) : ""})), el("b",{text:t.boughtPrice ? money(t.boughtPrice) : ""}), el("button",{class:"btn ghost wr",type:"button",text:"החזרה למעקב",onclick:()=>save("home", t.id, { ...strip(t), status: "open" })}))))) : null);
+}
+function homeStoresList(){
+const set = new Set(); for (const r of receipts) if (r.store) set.add(r.store); for (const h of homes){ if (h.store) set.add(h.store); for (const e of (h.prices || [])) if (e.s) set.add(e.s); }
+let dl = $("#home-stores"); if (!dl){ dl = el("datalist",{id:"home-stores"}); document.body.appendChild(dl); }
+dl.replaceChildren(...[...set].slice(0, 80).map(v => el("option",{value:v})));
+}
+function hmForm(title, fields, onSave, extra){
+homeStoresList();
+$("#hm-title").textContent = title;
+const form = $("#hm-form"), refs = {};
+const rows = fields.map(f => {
+let inp;
+if (f.options){ inp = el("select",{id:"hm-" + f.id}, ...f.options.map(o => el("option",{value:o,text:o}))); inp.value = f.value || f.options[0]; }
+else { inp = el("input",{id:"hm-" + f.id,type:f.type || "text",maxlength:f.max || "80"}); if (f.list) inp.setAttribute("list", f.list); if (f.type === "number"){ inp.min = "0"; inp.step = "any"; inp.inputMode = "decimal"; } inp.value = f.value ?? ""; }
+if (f.required) inp.required = true;
+refs[f.id] = inp;
+return el("div",{class:"field"}, el("label",{for:"hm-" + f.id,text:f.label}), inp);
+});
+const close = () => { $("#hm-overlay").hidden = true; };
+form.replaceChildren(...rows, el("div",{class:"sheet-actions"}, el("button",{class:"btn ghost",type:"button",text:"ביטול",onclick:close}), ...(extra || []).map(x => el("button",{class:"btn danger",type:"button",text:x.label,onclick:()=>{ close(); x.fn(); }})), el("button",{class:"btn primary",type:"submit",text:"שמירה"})));
+form.onsubmit = async e => { e.preventDefault(); const v = {}; for (const k in refs) v[k] = refs[k].value.trim(); if (await onSave(v) !== false) close(); };
+$("#hm-overlay").hidden = false; setTimeout(() => refs[fields[0].id].focus(), 50);
+}
+$("#hm-overlay").addEventListener("click", e => { if (e.target.id === "hm-overlay") $("#hm-overlay").hidden = true; });
+function openHomeBuy(ex, tr){
+const best = tr ? trackBest(tr).best : null;
+hmForm(ex ? "עריכת קנייה" : "קנייה לבית", [
+{ id: "name", label: "מה קנינו", required: true, value: ex ? ex.name : (tr ? tr.name : "") },
+{ id: "price", label: "מחיר בשקלים", type: "number", required: true, value: ex ? ex.price : (best ? best.p : "") },
+{ id: "store", label: "חנות", list: "home-stores", value: ex ? ex.store : (best ? best.s : "") },
+{ id: "date", label: "תאריך", type: "date", required: true, value: ex ? ex.date : todayStr() },
+{ id: "category", label: "קטגוריה", options: HCATS, value: ex ? ex.category : "אחר" },
+{ id: "note", label: "הערה (לא חובה)", value: ex ? ex.note : "", max: "80" }
+], async v => {
+const price = Number(v.price); if (!(price > 0)) { toast("צריך מחיר"); return false; }
+await save("home", ex ? ex.id : newId(), { ...(ex ? strip(ex) : { created: Date.now(), by: meEmail() }), kind: "buy", name: v.name.slice(0, 80), price, store: v.store, date: v.date, category: v.category, note: v.note, updated: Date.now() }).catch(() => {});
+if (tr) await save("home", tr.id, { ...strip(tr), status: "bought", boughtOn: v.date, boughtPrice: price }).catch(() => {});
+if (!ex) award("homebuy");
+hMonth = v.date.slice(0, 7); hSeg = "buys"; ui.tab = "home"; render(); toast(tr ? "נרשם כקנייה" : "הקנייה נשמרה");
+}, ex ? [{ label: "מחיקה", fn: () => removeDoc("home", ex.id, "הקנייה נמחקה") }] : null);
+}
+function openHomeTrack(ex){
+hmForm(ex ? "עריכת מוצר במעקב" : "מוצר חדש למעקב", [
+{ id: "name", label: "איזה מוצר", required: true, value: ex ? ex.name : "" },
+{ id: "target", label: "מחיר יעד בשקלים (לא חובה)", type: "number", value: ex && ex.target ? ex.target : "" }
+], async v => {
+await save("home", ex ? ex.id : newId(), { ...(ex ? strip(ex) : { created: Date.now(), by: meEmail(), prices: [], status: "open" }), kind: "track", name: v.name.slice(0, 80), target: Number(v.target) || 0, updated: Date.now() }).catch(() => {});
+hSeg = "track"; render(); toast("נשמר");
+}, ex ? [...((ex.prices || []).length ? [{ label: "מחיקת המחיר האחרון", fn: () => { const ps = [...ex.prices].sort((a, b) => (a.d || "").localeCompare(b.d || "")); ps.pop(); save("home", ex.id, { ...strip(ex), prices: ps }).catch(() => {}); } }] : []), { label: "מחיקה", fn: () => removeDoc("home", ex.id, "המוצר נמחק מהמעקב") }] : null);
+}
+function openHomePrice(t){
+const b = trackBest(t).best;
+hmForm("מחיר ל" + t.name, [
+{ id: "price", label: "מחיר בשקלים", type: "number", required: true, value: "" },
+{ id: "store", label: "חנות", list: "home-stores", required: true, value: b ? b.s : "" },
+{ id: "date", label: "תאריך", type: "date", required: true, value: todayStr() }
+], async v => {
+const p = Number(v.price); if (!(p > 0)){ toast("צריך מחיר"); return false; }
+const before = trackBest(t).best;
+await save("home", t.id, { ...strip(t), prices: [...(t.prices || []), { d: v.date, s: v.store, p }], updated: Date.now() }).catch(() => {});
+render();
+if (t.target > 0 && p <= t.target && !(before && before.p <= t.target)) toast(`🎯 ${t.name} הגיע ליעד: ${money(p)} ב${v.store}`, 8000);
+else if (before && p < before.p) toast(`📉 מחיר חדש נמוך: ${money(p)} ב${v.store}`, 5000);
+});
+}
 })();
 </script>
 </body>
