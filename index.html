@@ -387,6 +387,7 @@ body.ro .row .btn.ghost{display:none!important}
 <h2 id="sh-title">איזו קבלה זו?</h2>
 <button class="btn primary" type="button" id="sh-food">קבלת מזון: מעדכנת את המלאי</button>
 <button class="btn" type="button" id="sh-gen">קבלה כללית: נשמרת באוסף</button>
+<button class="btn" type="button" id="sh-home">קנייה לבית: נשמרת בקניות כלליות</button>
 <button class="btn ghost" type="button" id="sh-cancel">ביטול</button>
 </div>
 </div>
@@ -432,6 +433,14 @@ body.ro .row .btn.ghost{display:none!important}
 </div>
 </div>
 <div id="pt-pop" hidden></div>
+<input id="hs-cam" type="file" accept="image/*" capture="environment" hidden>
+<input id="hs-file" type="file" accept="image/*,application/pdf" hidden>
+<div class="overlay" id="hs-overlay" hidden dir="rtl" lang="he">
+<div class="sheet" role="dialog" aria-labelledby="hs-title">
+<h2 id="hs-title">קבלה לקניות כלליות</h2>
+<div id="hs-body" style="display:grid;gap:12px"></div>
+</div>
+</div>
 <div class="overlay" id="hm-overlay" hidden dir="rtl" lang="he">
 <div class="sheet" role="dialog" aria-labelledby="hm-title">
 <h2 id="hm-title"></h2>
@@ -1106,7 +1115,7 @@ console.error(err);
 let msg = String((err && (err.message || err.code)) || err || "").slice(0, 200);
 let ac = "אתחול App Check: " + (acErr ? "נכשל (" + acErr.slice(0,120) + ")" : appCheck ? "הצליח" : "לא בוצע");
 if (appCheck){ try { const t = await acMod.getToken(appCheck, false); ac += " · טוקן: " + (t && t.token ? "התקבל" : "ריק"); } catch(e2){ ac += " · טוקן נכשל: " + String((e2 && (e2.code || e2.message)) || e2).slice(0,160); } }
-msg += " | " + ac + " | גרסה 34";
+msg += " | " + ac + " | גרסה 35";
 st.replaceChildren(el("div",{class:"scan-result err"}, el("strong",{text:errText(err)}), msg ? el("small",{text:msg}) : null));
 $("#rc-start").hidden = false;
 } finally { rcBusy = false; }
@@ -2502,7 +2511,7 @@ const rows = inM.length ? el("div",{class:"list"}, ...inM.map(r => el("button",{
 el("span",{"aria-hidden":"true",style:"font-size:1.4rem",text:HICON[r.category] || "📦"}),
 el("div",{class:"grow"}, el("div",{style:"font-weight:700",text:r.name || "קנייה"}), el("div",{class:"meta"}, el("span",{text:[r.store, r.date ? fmtDate(r.date) : ""].filter(Boolean).join(" · ")}), el("span",{class:"pill ok",text:r.category || "אחר"}), r.note ? el("span",{text:r.note}) : null)),
 el("b",{text:money(Number(r.price) || 0)})))) : el("div",{class:"list"}, el("div",{class:"empty",text:"אין קניות לבית בחודש הזה."}));
-return el("div",{style:"display:grid;gap:14px"}, el("button",{class:"btn primary wr",type:"button",text:"+ הוספת קנייה לבית",onclick:()=>openHomeBuy()}), nav, summary, bars, rows, trend);
+return el("div",{style:"display:grid;gap:14px"}, el("button",{class:"btn primary wr",type:"button",text:"+ הוספת קנייה לבית",onclick:()=>openHomeBuy()}), el("div",{class:"filters"}, el("label",{class:"btn wr",for:"hs-cam",text:"📷 צילום קבלה"}), el("label",{class:"btn wr",for:"hs-file",text:"PDF או צילום מסך"})), nav, summary, bars, rows, trend);
 }
 function homeTrackView(){
 const all = homes.filter(h => h.kind === "track"), open = all.filter(t => t.status !== "bought"), done = all.filter(t => t.status === "bought");
@@ -2587,6 +2596,77 @@ if (t.target > 0 && p <= t.target && !(before && before.p <= t.target)) toast(`�
 else if (before && p < before.p) toast(`📉 מחיר חדש נמוך: ${money(p)} ב${v.store}`, 5000);
 });
 }
+
+/* ---------- scan a receipt for general home purchases ---------- */
+let hs = null, hsBusy = false, hsErr = "";
+const homeScanPrompt = () => `קיבלת קבלה או חשבונית (תמונה או PDF) של קנייה לבית שאינה מזון: כלי בית, ריהוט, מכשירי חשמל, ניקיון, כלי עבודה, טקסטיל וכדומה. חלץ את הפרטים.
+החזר JSON בלבד: {"store": string|null, "date": "YYYY-MM-DD"|null, "total": number|null, "items": [{"name": string, "price": number, "category": string}]}
+כללים:
+- store: שם החנות כפי שמופיע בראש הקבלה, קצר.
+- date: תאריך הקנייה. תאריך ישראלי הוא יום/חודש/שנה.
+- total: הסכום הסופי לתשלום בשקלים, מספר בלבד.
+- items: כל שורת מוצר בקבלה. name הוא שם קצר וברור בעברית (תקן שמות מקוצרים, בלי מק"ט). price הוא המחיר הסופי של השורה בשקלים אחרי הנחה (מספר). אל תכלול שורות סכום, מע"מ, אמצעי תשלום, עודף או משלוח (משלוח רק אם הוא עלות נפרדת, ואז name "משלוח"). עד 40 שורות.
+- category: אחת מ: ${HCATS.join(", ")}.
+- אם זו לא קבלה: {"store": null, "date": null, "total": null, "items": []}.`;
+function closeHs(){ if (hsBusy) return; $("#hs-overlay").hidden = true; hs = null; }
+async function processHomeScan(file){
+hsBusy = true; hsErr = ""; hs = null; $("#hs-overlay").hidden = false; renderHs();
+try {
+const res = await readReceipt(await fileToPart(file), homeScanPrompt());
+const lines = (Array.isArray(res.items) ? res.items : []).slice(0, 40).map(x => ({ on: true, name: String(x.name || "").slice(0, 80), price: Number(x.price) > 0 && Number(x.price) < 1e6 ? Math.round(Number(x.price) * 100) / 100 : "", category: HCATS.includes(x.category) ? x.category : "אחר" })).filter(x => x.name || x.price);
+hs = { store: res.store ? String(res.store).slice(0, 60) : "", date: /^\d{4}-\d{2}-\d{2}$/.test(res.date || "") ? res.date : todayStr(), total: Number(res.total) > 0 ? Math.round(Number(res.total) * 100) / 100 : 0, lines, single: false };
+if (!lines.length) hs.lines.push({ on: true, name: "", price: hs.total || "", category: "אחר" });
+hsBusy = false; renderHs();
+} catch(e){ hsBusy = false; hs = null; hsErr = errText(e); renderHs(); }
+}
+function renderHs(){
+const body = $("#hs-body");
+if (hsBusy){ body.replaceChildren(el("div",{class:"scan-result"}, el("span",{class:"spinner","aria-hidden":"true"}), "קורא את הקבלה… זה לוקח כמה שניות")); return; }
+if (!hs){ body.replaceChildren(el("div",{class:"notice err",text:hsErr || "משהו השתבש"}), el("div",{class:"sheet-actions"}, el("button",{class:"btn ghost",type:"button",text:"סגירה",onclick:closeHs}))); return; }
+const f = (id, label, node) => el("div",{class:"field"}, el("label",{for:id,text:label}), node);
+const store = el("input",{id:"hs-store",value:hs.store,maxlength:"60",list:"home-stores"}); store.oninput = () => { hs.store = store.value; };
+const date = el("input",{id:"hs-date",type:"date",value:hs.date}); date.oninput = () => { hs.date = date.value; };
+homeStoresList();
+const sumLine = () => Math.round(hs.lines.filter(l => l.on).reduce((t, l) => t + (Number(l.price) || 0), 0) * 100) / 100;
+const info = el("div",{class:"hint"}); const paint = () => { info.textContent = `סכום השורות שנבחרו: ${money(sumLine())}` + (hs.total ? ` · סכום הקבלה: ${money(hs.total)}` : ""); }; paint();
+const rows = hs.lines.map(l => {
+const on = el("input",{type:"checkbox","aria-label":"לכלול",style:"width:22px;height:22px;flex:none"}); on.checked = l.on; on.onchange = () => { l.on = on.checked; paint(); };
+const name = el("input",{value:l.name,maxlength:"80","aria-label":"שם המוצר",style:"flex:1;min-width:0"}); name.oninput = () => { l.name = name.value; };
+const price = el("input",{type:"number",step:"0.01",min:"0",inputMode:"decimal",value:l.price === "" ? "" : String(l.price),"aria-label":"מחיר",style:"width:90px"}); price.oninput = () => { l.price = price.value; paint(); };
+const cat = el("select",{"aria-label":"קטגוריה",style:"flex:1;min-width:0"}, ...HCATS.map(c => el("option",{value:c,text:c}))); cat.value = l.category; cat.onchange = () => { l.category = cat.value; };
+const del = el("button",{class:"btn ghost",type:"button","aria-label":"הסרה",text:"✕",onclick:()=>{ hs.lines = hs.lines.filter(x => x !== l); renderHs(); }});
+return el("div",{class:"hm-card",style:"gap:6px"}, el("div",{style:"display:flex;gap:8px;align-items:center"}, on, name, del), el("div",{style:"display:flex;gap:8px"}, price, cat));
+});
+const single = el("label",{style:"display:flex;gap:8px;align-items:center;font-weight:600"}, el("input",{type:"checkbox",style:"width:22px;height:22px"}), "לשמור כקנייה אחת (סכום כולל)");
+single.firstChild.checked = hs.single; single.firstChild.onchange = e => { hs.single = e.target.checked; };
+body.replaceChildren(...[
+el("div",{class:"grid2"}, f("hs-store", "חנות", store), f("hs-date", "תאריך", date)),
+info, ...rows,
+el("button",{class:"btn",type:"button",text:"+ שורה",onclick:()=>{ hs.lines.push({ on: true, name: "", price: "", category: "אחר" }); renderHs(); }}),
+single,
+el("div",{class:"sheet-actions"}, el("button",{class:"btn ghost",type:"button",text:"ביטול",onclick:closeHs}), el("button",{class:"btn primary",type:"button",text:"שמירה",onclick:saveHs}))
+]);
+}
+async function saveHs(){
+const sel = hs.lines.filter(l => l.on && Number(l.price) > 0);
+if (!sel.length){ toast("אין שורות עם מחיר"); return; }
+if (!/^\d{4}-\d{2}-\d{2}$/.test(hs.date || "")){ toast("חסר תאריך"); return; }
+const store = String(hs.store || "").trim().slice(0, 60), by = meEmail(), now = Date.now();
+let docs;
+if (hs.single){
+const tot = Math.round(sel.reduce((t, l) => t + Number(l.price), 0) * 100) / 100, cnt = {}; sel.forEach(l => { cnt[l.category] = (cnt[l.category] || 0) + 1; });
+const cat = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+docs = [{ name: store ? "קנייה ב" + store : "קנייה לבית", price: tot, category: cat, note: sel.map(l => l.name).filter(Boolean).join(", ").slice(0, 80) }];
+} else docs = sel.map(l => ({ name: (l.name || "פריט").trim().slice(0, 80), price: Math.round(Number(l.price) * 100) / 100, category: HCATS.includes(l.category) ? l.category : "אחר", note: "" }));
+try { for (const d of docs) await putDoc("home", newId(), { kind: "buy", ...d, store, date: hs.date, created: now, by, src: "receipt", updated: now }); }
+catch(e){ toast("השמירה נכשלה. ייתכן שצריך לעדכן את חוקי האבטחה"); return; }
+award("homebuy");
+hMonth = hs.date.slice(0, 7); hSeg = "buys"; ui.tab = "home"; const n = docs.length; closeHs(); render(); toast(n > 1 ? `נשמרו ${n} קניות` : "הקנייה נשמרה");
+}
+$("#hs-cam").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) processHomeScan(f); });
+$("#hs-file").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) processHomeScan(f); });
+$("#hs-overlay").addEventListener("click", e => { if (e.target.id === "hs-overlay") closeHs(); });
+$("#sh-home").onclick = () => { $("#sh-overlay").hidden = true; const f = sharedFile; sharedFile = null; if (f) processHomeScan(f); };
 })();
 </script>
 </body>
