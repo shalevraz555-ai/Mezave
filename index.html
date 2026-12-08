@@ -2386,10 +2386,10 @@ function askDup(matches, multi){
 return new Promise(res => {
 const done = v => { $("#dup-overlay").hidden = true; res(v); };
 $("#dup-body").replaceChildren(...[...matches].map(([t, it]) => el("div",{class:"notice",text:`${t}: יש ${fmtQty(qtyOf(it))} ${it.unit || ""}${it.location ? " ב" + it.location : ""}`.replace(/\s+/g, " ")})));
-$("#dup-actions").replaceChildren(
+$("#dup-actions").replaceChildren(...[
 el("button",{class:"btn ghost",type:"button",text:"ביטול",onclick:()=>done("none")}),
 multi ? el("button",{class:"btn",type:"button",text:"רק מה שאין",onclick:()=>done("new")}) : null,
-el("button",{class:"btn primary",type:"button",text:"הוספה בכל זאת",onclick:()=>done("all")}));
+el("button",{class:"btn primary",type:"button",text:"הוספה בכל זאת",onclick:()=>done("all")})].filter(Boolean));
 $("#dup-overlay").hidden = false;
 });
 }
