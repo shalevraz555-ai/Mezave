@@ -228,9 +228,10 @@ body.ro .row .btn.ghost{display:none!important}
 <button class="btn" id="ask-btn" type="button">💬 שאל את המזווה</button>
 <button class="btn" id="cn-btn" type="button">ספירה</button>
 <select class="sort" id="sort" aria-label="מיון">
+<option value="az">לפי א׳-ב׳</option>
 <option value="urgent">לפי דחיפות</option>
 <option value="expiry">לפי תאריך תפוגה</option>
-<option value="name">לפי שם</option>
+<option value="name">לפי קטגוריה</option>
 </select>
 </div>
 <div class="chips" id="loc-chips"></div>
@@ -554,7 +555,7 @@ let mode = "loading", db = null;
 let items = [], extras = [], recipes = [], rcpErr = false, plans = [], planErr = false, metas = [], homes = [], homeErr = false, hMonth = "", hSeg = "buys";
 const pending = new Map(); // id -> qty awaiting write
 const timers = new Map();
-const ui = { tab: "stock", loc: "הכל", focus: null, q: "", sort: "urgent", editId: null };
+const ui = { tab: "stock", loc: "הכל", focus: null, q: "", sort: "az", editId: null };
 const $ = s => document.querySelector(s);
 function el(tag, props = {}, ...kids){
 const n = document.createElement(tag);
@@ -694,7 +695,7 @@ list = list.filter(it => { const s=status(it); return ui.focus==="expired"?s.exp
 }
 const byName = (a,b) => (a.name||"").localeCompare(b.name||"","he");
 const exp = it => { const d=daysLeft(it.expiry); return d===null ? 1e9 : d; };
-if (ui.sort === "name") list.sort(byName);
+if (ui.sort === "name" || ui.sort === "az") list.sort(byName);
 else if (ui.sort === "expiry") list.sort((a,b) => exp(a)-exp(b) || byName(a,b));
 else list.sort((a,b) => urgency(a)-urgency(b) || exp(a)-exp(b) || byName(a,b));
 const host = $("#stock-list");
@@ -740,7 +741,7 @@ el("div",{class:"group"}, el("h3",{text:k}), el("div",{class:"list"}, arr.map(ro
 function buyAmount(it){ const q=qtyOf(it), mn=minOf(it); return Math.max(1, Math.ceil(mn*2 - q)); }
 function renderShop(){
 renderTrip(); renderEstimate();
-const low = items.filter(needsBuying).sort((a,b)=>urgency(a)-urgency(b)||(a.name||"").localeCompare(b.name||"","he"));
+const low = items.filter(needsBuying).sort((a,b)=>(a.name||"").localeCompare(b.name||"","he"));
 $("#low-list").replaceChildren(...(low.length ? low.map(it => {
 const n = buyAmount(it);
 return el("div",{class:"shop-row"},
@@ -750,7 +751,7 @@ el("div",{class:"meta",text:`יש ${fmtQty(qtyOf(it))} ${it.unit||""}${minOf(it)
 el("button",{class:"btn",type:"button",onclick:()=>{ setQty(it, qtyOf(it)+n); toast(`${it.name}: נוספו ${n} ${it.unit||""} למלאי`); },
 text:`קניתי +${n}`}));
 }) : [el("div",{class:"empty",text:"כל המלאי מעל המינימום."})]));
-const ex = [...extras].sort((a,b)=>(a.done?1:0)-(b.done?1:0)||(a.created||0)-(b.created||0));
+const ex = [...extras].sort((a,b)=>(a.done?1:0)-(b.done?1:0)||(a.text||"").localeCompare(b.text||"","he"));
 $("#extra-list").replaceChildren(...(ex.length ? ex.map(x => el("label",{class:"shop-row"+(x.done?" done":"")},
 el("input",{type:"checkbox",checked:!!x.done,onchange:e=>save("shop",x.id,{...strip(x),done:e.target.checked}).catch(()=>{})}),
 x.by ? chipAv(x.by) : null,
@@ -973,8 +974,8 @@ if (file.size > 15e6) throw { code: "too-big" };
 return { inlineData: { data: await readAsBase64(file), mimeType: "application/pdf" } };
 }
 const { img, url } = await loadImage(file);
-const c = toCanvas(img, 2000, false); URL.revokeObjectURL(url);
-const data = c.toDataURL("image/jpeg", 0.85).split(",")[1];
+const c = toCanvas(img, 1600, false); URL.revokeObjectURL(url);
+const data = c.toDataURL("image/jpeg", 0.8).split(",")[1];
 return { inlineData: { data, mimeType: "image/jpeg" } };
 }
 function receiptPrompt(){
@@ -1004,16 +1005,18 @@ return JSON.parse(t.slice(i, j + 1));
 }
 async function readReceipt(part, promptText){
 if (DEMO) throw { code: "demo" };
-const models = await getModels();
+const all = await getModels();
+let pref = 0; try { pref = Number(localStorage.getItem("aiModel")) || 0; } catch {}
+const models = pref > 0 && pref < all.length ? [all[pref], ...all.filter((_, i) => i !== pref)] : all;
 let last;
 const retryable = m => /not.?found|404|500|502|503|504|internal|unavailable|overload|high demand|demand|429|quota|exhaust|deadline|timeout/i.test(m);
 const prompt = promptText || receiptPrompt();
 for (let round = 0; round < 3; round++){
 for (const model of models){
-try { const r = await model.generateContent(part ? [prompt, part] : [prompt]); return parseJSON(r.response.text()); }
+try { const r = await model.generateContent(part ? [prompt, part] : [prompt]); try { localStorage.setItem("aiModel", String(all.indexOf(model))); } catch {} return parseJSON(r.response.text()); }
 catch(e){ last = e; const m = String((e && (e.message || e.code)) || e); if (!retryable(m)) throw e; }
 }
-await new Promise(r => setTimeout(r, 2500 * (round + 1)));
+await new Promise(r => setTimeout(r, 1200 * (round + 1)));
 }
 throw last;
 }
@@ -1027,7 +1030,7 @@ if (/500|503|high demand|demand|unavailable|overload/i.test(m)) return "Gemini �
 if (/429|quota|exhaust/i.test(m)) return "הגעתם למכסה החינמית של Gemini לעכשיו. נסו שוב מאוחר יותר.";
 if (/403|permission|not been used|disabled|not enabled|api key|failed to fetch dynamically|importing a module/i.test(m)) return "קריאת קבלות עוד לא הופעלה בפרויקט Firebase (AI Logic). צריך להפעיל אותה בקונסול.";
 if (!navigator.onLine) return "אין חיבור לאינטרנט. קריאת קבלה צריכה חיבור.";
-return "קריאת הקבלה נכשלה. נסו שוב.";
+return "קריאת הקבלה נכשלה. נסו שוב." + (m ? " (" + m.replace(/\s+/g, " ").slice(0, 90) + ")" : "");
 }
 function strongMatch(l){
 if (l.barcode){ const b = cleanCode(l.barcode); const it = items.find(x => x.barcode && x.barcode === b); if (it) return it.id; }
