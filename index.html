@@ -1121,7 +1121,7 @@ console.error(err);
 let msg = String((err && (err.message || err.code)) || err || "").slice(0, 200);
 let ac = "אתחול App Check: " + (acErr ? "נכשל (" + acErr.slice(0,120) + ")" : appCheck ? "הצליח" : "לא בוצע");
 if (appCheck){ try { const t = await acMod.getToken(appCheck, false); ac += " · טוקן: " + (t && t.token ? "התקבל" : "ריק"); } catch(e2){ ac += " · טוקן נכשל: " + String((e2 && (e2.code || e2.message)) || e2).slice(0,160); } }
-msg += " | " + ac + " | גרסה 36";
+msg += " | " + ac + " | גרסה 37";
 st.replaceChildren(el("div",{class:"scan-result err"}, el("strong",{text:errText(err)}), msg ? el("small",{text:msg}) : null));
 $("#rc-start").hidden = false;
 } finally { rcBusy = false; }
@@ -2130,8 +2130,8 @@ proj && proj > b * 1.02 ? el("div",{class:"hint",text:`בקצב הנוכחי ת�
 }
 function openBudget(){ $("#bd-input").value = getBudget() || ""; $("#bd-overlay").hidden = false; }
 $("#bd-close").onclick = () => { $("#bd-overlay").hidden = true; };
-$("#bd-save").onclick = async () => { const n = Math.max(0, Math.round(Number($("#bd-input").value) || 0)); await save("meta", "settings", { budget: n, updated: Date.now() }).catch(() => {}); $("#bd-overlay").hidden = true; toast(n ? "התקציב נשמר" : "התקציב בוטל"); };
-$("#bd-clear").onclick = async () => { await save("meta", "settings", { budget: 0, updated: Date.now() }).catch(() => {}); $("#bd-overlay").hidden = true; toast("התקציב בוטל"); };
+$("#bd-save").onclick = async () => { const n = Math.max(0, Math.round(Number($("#bd-input").value) || 0)); await saveSettings({ budget: n }); $("#bd-overlay").hidden = true; toast(n ? "התקציב נשמר" : "התקציב בוטל"); };
+$("#bd-clear").onclick = async () => { await saveSettings({ budget: 0 }); $("#bd-overlay").hidden = true; toast("התקציב בוטל"); };
 
 /* ---------- points & weekly treat ---------- */
 const WEEK_GOAL = 40;
@@ -2265,6 +2265,7 @@ if (low.length){ const n = low[0].name; out.push(pick([`${n} על הקצה. אנ
 if (open >= 8) out.push(`ברשימת הקניות יש ${open} פריטים. מישהו מרגיש מחויב?`);
 const miss = missingExp().length; if (miss >= 3) out.push(`יש ${miss} מוצרים בלי תאריך תוקף. אני לא ישן בלילות.`);
 const tr = getTrip(); if (tr && !isMe(tr.by)) out.push(`${tripWho(tr)} בסופר עכשיו. מישהו שלח רשימה?`);
+try { const due = homeDue(); if (due.length) out.push(`הגיע הזמן לקנות: ${due[0].b.name}. כתוב אצלכם שזה חוזר כל כמה חודשים.`); } catch {}
 try {
 const people = DEMO ? [meEmail(), "shlomitraz5@gmail.com"] : HOUSE.slice(), wk = ptWeek(todayStr());
 const v = people.map(e => sumPts(e, x => ptWeek(x.day) === wk));
@@ -2515,9 +2516,9 @@ const mv = months.map(m => sum(buys.filter(r => (r.date || "").startsWith(m)))),
 const trend = buys.length ? el("div",{style:"display:grid;gap:6px"}, el("h3",{style:"margin:0;font-size:.9rem",text:"6 חודשים אחרונים"}), ...months.map((m, i) => el("div",{style:"display:grid;grid-template-columns:70px 1fr 70px;gap:8px;align-items:center;font-size:.85rem"}, el("span",{text:new Date(+m.slice(0, 4), +m.slice(5) - 1, 1).toLocaleDateString("he-IL", { month: "short" })}), el("div",{style:"background:var(--surface-2);border-radius:999px;height:12px;overflow:hidden"}, el("div",{style:`background:var(--accent);height:100%;width:${Math.round(mv[i] / mmax * 100)}%`})), el("span",{style:"text-align:end",text:mv[i] ? money(mv[i]) : "-"})))) : null;
 const rows = inM.length ? el("div",{class:"list"}, ...inM.map(r => el("button",{type:"button",class:"shop-row",style:"width:100%;text-align:start;background:none;border-inline:0;border-bottom:0;font:inherit;color:inherit",onclick:()=>openHomeBuy(r)},
 el("span",{"aria-hidden":"true",style:"font-size:1.4rem",text:HICON[r.category] || "📦"}),
-el("div",{class:"grow"}, el("div",{style:"font-weight:700",text:r.name || "קנייה"}), el("div",{class:"meta"}, el("span",{text:[r.store, r.date ? fmtDate(r.date) : ""].filter(Boolean).join(" · ")}), el("span",{class:"pill ok",text:r.category || "אחר"}), r.note ? el("span",{text:r.note}) : null)),
+el("div",{class:"grow"}, el("div",{style:"font-weight:700",text:r.name || "קנייה"}), el("div",{class:"meta"}, el("span",{text:[r.store, r.date ? fmtDate(r.date) : ""].filter(Boolean).join(" · ")}), el("span",{class:"pill ok",text:r.category || "אחר"}), r.note ? el("span",{text:r.note}) : null, (() => { const c = homeCompare(r.name, Number(r.price), r.date, r.id); return c && c.pct !== null && Math.abs(c.pct) >= 5 ? el("span",{class:"pill " + (c.pct > 0 ? "warn" : "ok"),text:(c.pct > 0 ? "▲ " : "▼ ") + Math.abs(c.pct) + "% מהרגיל"}) : null; })())),
 el("b",{text:money(Number(r.price) || 0)})))) : el("div",{class:"list"}, el("div",{class:"empty",text:"אין קניות לבית בחודש הזה."}));
-return el("div",{style:"display:grid;gap:14px"}, el("button",{class:"btn primary wr",type:"button",text:"+ הוספת קנייה לבית",onclick:()=>openHomeBuy()}), el("div",{class:"filters"}, el("label",{class:"btn wr",for:"hs-cam",text:"📷 צילום קבלה"}), el("label",{class:"btn wr",for:"hs-file",text:"PDF או צילום מסך"})), nav, summary, bars, rows, trend);
+return el("div",{style:"display:grid;gap:14px"}, el("button",{class:"btn primary wr",type:"button",text:"+ הוספת קנייה לבית",onclick:()=>openHomeBuy()}), el("div",{class:"filters"}, el("label",{class:"btn wr",for:"hs-cam",text:"📷 צילום קבלה"}), el("label",{class:"btn wr",for:"hs-file",text:"PDF או צילום מסך"})), homeDueCard(), nav, summary, homeBudgetCard(total), bars, rows, trend);
 }
 function homeTrackView(){
 const all = homes.filter(h => h.kind === "track"), open = all.filter(t => t.status !== "bought"), done = all.filter(t => t.status === "bought");
@@ -2543,7 +2544,7 @@ const set = new Set(); for (const r of receipts) if (r.store) set.add(r.store); 
 let dl = $("#home-stores"); if (!dl){ dl = el("datalist",{id:"home-stores"}); document.body.appendChild(dl); }
 dl.replaceChildren(...[...set].slice(0, 80).map(v => el("option",{value:v})));
 }
-function hmForm(title, fields, onSave, extra){
+function hmForm(title, fields, onSave, extra, hintFn){
 homeStoresList();
 $("#hm-title").textContent = title;
 const form = $("#hm-form"), refs = {};
@@ -2556,27 +2557,33 @@ refs[f.id] = inp;
 return el("div",{class:"field"}, el("label",{for:"hm-" + f.id,text:f.label}), inp);
 });
 const close = () => { $("#hm-overlay").hidden = true; };
-form.replaceChildren(...rows, el("div",{class:"sheet-actions"}, el("button",{class:"btn ghost",type:"button",text:"ביטול",onclick:close}), ...(extra || []).map(x => el("button",{class:"btn danger",type:"button",text:x.label,onclick:()=>{ close(); x.fn(); }})), el("button",{class:"btn primary",type:"submit",text:"שמירה"})));
+const hintEl = el("div",{class:"hint",style:"min-height:1.2em;font-weight:600"});
+const upd = () => { if (!hintFn) return; const v = {}; for (const k in refs) v[k] = refs[k].value.trim(); hintEl.textContent = hintFn(v) || ""; };
+form.oninput = upd; form.onchange = upd;
+form.replaceChildren(...rows, hintFn ? hintEl : null, el("div",{class:"sheet-actions"}, el("button",{class:"btn ghost",type:"button",text:"ביטול",onclick:close}), ...(extra || []).map(x => el("button",{class:"btn danger",type:"button",text:x.label,onclick:()=>{ close(); x.fn(); }})), el("button",{class:"btn primary",type:"submit",text:"שמירה"})));
+upd();
 form.onsubmit = async e => { e.preventDefault(); const v = {}; for (const k in refs) v[k] = refs[k].value.trim(); if (await onSave(v) !== false) close(); };
 $("#hm-overlay").hidden = false; setTimeout(() => refs[fields[0].id].focus(), 50);
 }
 $("#hm-overlay").addEventListener("click", e => { if (e.target.id === "hm-overlay") $("#hm-overlay").hidden = true; });
-function openHomeBuy(ex, tr){
-const best = tr ? trackBest(tr).best : null;
+function openHomeBuy(ex, tr, pre){
+const best = tr ? trackBest(tr).best : null; pre = pre || {};
 hmForm(ex ? "עריכת קנייה" : "קנייה לבית", [
-{ id: "name", label: "מה קנינו", required: true, value: ex ? ex.name : (tr ? tr.name : "") },
-{ id: "price", label: "מחיר בשקלים", type: "number", required: true, value: ex ? ex.price : (best ? best.p : "") },
-{ id: "store", label: "חנות", list: "home-stores", value: ex ? ex.store : (best ? best.s : "") },
+{ id: "name", label: "מה קנינו", required: true, value: ex ? ex.name : (tr ? tr.name : (pre.name || "")) },
+{ id: "price", label: "מחיר בשקלים", type: "number", required: true, value: ex ? ex.price : (best ? best.p : (pre.price || "")) },
+{ id: "store", label: "חנות", list: "home-stores", value: ex ? ex.store : (best ? best.s : (pre.store || "")) },
 { id: "date", label: "תאריך", type: "date", required: true, value: ex ? ex.date : todayStr() },
-{ id: "category", label: "קטגוריה", options: HCATS, value: ex ? ex.category : "אחר" },
+{ id: "category", label: "קטגוריה", options: HCATS, value: ex ? ex.category : (pre.category || "אחר") },
+{ id: "repeat", label: "תזכורת לקנייה חוזרת", options: REPEAT_LABELS, value: REPEAT_LABELS[Math.max(0, REPEAT_MONTHS.indexOf(ex ? (Number(ex.repeatMonths) || 0) : (pre.repeatMonths !== undefined ? pre.repeatMonths : homeRepeatDefault(tr ? tr.name : (pre.name || "")))))] },
 { id: "note", label: "הערה (לא חובה)", value: ex ? ex.note : "", max: "80" }
 ], async v => {
 const price = Number(v.price); if (!(price > 0)) { toast("צריך מחיר"); return false; }
-await save("home", ex ? ex.id : newId(), { ...(ex ? strip(ex) : { created: Date.now(), by: meEmail() }), kind: "buy", name: v.name.slice(0, 80), price, store: v.store, date: v.date, category: v.category, note: v.note, updated: Date.now() }).catch(() => {});
+const spentBefore = homeSpent(v.date.slice(0, 7)) - (ex && (ex.date || "").startsWith(v.date.slice(0, 7)) ? Number(ex.price) || 0 : 0);
+await save("home", ex ? ex.id : newId(), { ...(ex ? strip(ex) : { created: Date.now(), by: meEmail() }), kind: "buy", name: v.name.slice(0, 80), price, store: v.store, date: v.date, category: v.category, note: v.note, repeatMonths: REPEAT_MONTHS[Math.max(0, REPEAT_LABELS.indexOf(v.repeat))], snooze: "", updated: Date.now() }).catch(() => {});
 if (tr) await save("home", tr.id, { ...strip(tr), status: "bought", boughtOn: v.date, boughtPrice: price }).catch(() => {});
 if (!ex) award("homebuy");
-hMonth = v.date.slice(0, 7); hSeg = "buys"; ui.tab = "home"; render(); toast(tr ? "נרשם כקנייה" : "הקנייה נשמרה");
-}, ex ? [{ label: "מחיקה", fn: () => removeDoc("home", ex.id, "הקנייה נמחקה") }] : null);
+hMonth = v.date.slice(0, 7); hSeg = "buys"; ui.tab = "home"; render(); toast((tr ? "נרשם כקנייה" : "הקנייה נשמרה") + homeBudgetAlert(spentBefore, spentBefore + price));
+}, ex ? [{ label: "מחיקה", fn: () => removeDoc("home", ex.id, "הקנייה נמחקה") }] : null, v => { const c = homeCompare(v.name, Number(v.price), v.date, ex && ex.id); return c ? cmpText(c) : ""; });
 }
 function openHomeTrack(ex){
 hmForm(ex ? "עריכת מוצר במעקב" : "מוצר חדש למעקב", [
@@ -2801,6 +2808,74 @@ for (const [k, nm] of names){ if (existing.has(k)) continue; await save("shop", 
 award("aiplan");
 const cnt = plan.length; $("#ai-overlay").hidden = true; ai = null;
 openPlan(); toast(`נשמרו ${cnt} ארוחות` + (addShop ? n ? ` ונוספו ${n} מצרכים לרשימה` : ", ואין מה להוסיף לרשימה" : ""), 6000);
+}
+
+/* ---------- home: budget, repeat reminders, price vs usual ---------- */
+const REPEAT_LABELS = ["ללא", "כל חודש", "כל חודשיים", "כל 3 חודשים", "כל 6 חודשים", "כל שנה"];
+const REPEAT_MONTHS = [0, 1, 2, 3, 6, 12];
+async function saveSettings(patch){ const cur = metas.find(x => x.id === "settings") || {}; await save("meta", "settings", { ...strip(cur), ...patch, updated: Date.now() }).catch(() => {}); }
+const getHomeBudget = () => Number((metas.find(x => x.id === "settings") || {}).homeBudget) || 0;
+const homeMatch = (a, b) => { const x = rnorm(a || ""), y = rnorm(b || ""); return !!x && !!y && (x === y || (x.length >= 3 && y.length >= 3 && (x.includes(y) || y.includes(x)))); };
+function homeCompare(name, price, date, excludeId){
+if (!rnorm(name || "")) return null;
+const prior = homes.filter(h => h.kind === "buy" && h.id !== excludeId && Number(h.price) > 0 && (h.date || "") <= (date || todayStr()) && homeMatch(h.name, name));
+if (!prior.length) return null;
+const avg = prior.reduce((a, h) => a + Number(h.price), 0) / prior.length;
+return { avg, n: prior.length, pct: price > 0 ? Math.round((price - avg) / avg * 100) : null };
+}
+function cmpText(c){
+if (c.pct === null) return `בפעם הקודמת שילמתם ${money(c.avg)}`;
+const tail = ` (${c.n > 1 ? "ממוצע " : "בפעם הקודמת "}${money(c.avg)}${c.n > 1 ? " · " + c.n + " קניות" : ""})`;
+if (Math.abs(c.pct) < 3) return "בערך כמו הרגיל" + tail;
+return (c.pct > 0 ? `▲ יקר ב-${c.pct}% מהרגיל` : `▼ זול ב-${-c.pct}% מהרגיל`) + tail;
+}
+function homeRepeatDefault(name){
+const prior = homes.filter(h => h.kind === "buy" && homeMatch(h.name, name)).sort((a, b) => (b.date || "").localeCompare(a.date || ""))[0];
+return prior && Number(prior.repeatMonths) > 0 ? Number(prior.repeatMonths) : 0;
+}
+function homeSpent(ym){ return homes.filter(h => h.kind === "buy" && (h.date || "").startsWith(ym)).reduce((a, h) => a + (Number(h.price) || 0), 0); }
+function homeBudgetAlert(before, after){
+const b = getHomeBudget(); if (!b) return "";
+if (before < b && after >= b) return ` · עברתם את תקציב הבית (${money(Math.round(after))} מתוך ${money(b)})`;
+if (before < b * .8 && after >= b * .8) return ` · הגעתם ל-80% מתקציב הבית`;
+return "";
+}
+function homeBudgetCard(total){
+const b = getHomeBudget();
+if (!b) return el("button",{class:"btn wr",type:"button",text:"🎯 הגדרת תקציב חודשי לבית",onclick:openHomeBudget});
+const pct = total / b, left = b - total, color = pct >= 1 ? "var(--bad)" : pct >= .8 ? "var(--warn)" : "var(--accent)";
+return el("div",{class:"hm-card"},
+el("div",{style:"display:flex;justify-content:space-between;align-items:center"}, el("b",{text:"תקציב הבית"}), el("button",{class:"btn ghost wr",type:"button",text:"עריכה",onclick:openHomeBudget})),
+el("div",{style:"background:var(--surface-2);border-radius:999px;height:14px;overflow:hidden"}, el("div",{style:`height:100%;width:${Math.min(100, Math.round(pct * 100))}%;background:${color}`})),
+el("div",{style:"font-weight:600",text:left >= 0 ? `הוצאתם ${money(total)} · נשאר ${money(left)} מתוך ${money(b)}` : `הוצאתם ${money(total)} · חריגה של ${money(-left)} מתוך ${money(b)}`}));
+}
+function openHomeBudget(){
+const cur = getHomeBudget();
+hmForm("תקציב חודשי לקניות לבית", [{ id: "b", label: "סכום בשקלים (0 לביטול)", type: "number", value: cur || "" }], async v => { const n = Math.max(0, Math.round(Number(v.b) || 0)); await saveSettings({ homeBudget: n }); render(); toast(n ? "התקציב נשמר" : "התקציב בוטל"); });
+}
+function homeDue(){
+const today = todayStr(), soon = ymd(new Date(Date.now() + 7 * 86400000)), latest = new Map();
+for (const b of homes.filter(h => h.kind === "buy" && h.date)){
+const k = rnorm(b.name || ""); if (!k) continue;
+const c = latest.get(k);
+if (!c || b.date > c.date || (b.date === c.date && (b.created || 0) > (c.created || 0))) latest.set(k, b);
+}
+return [...latest.values()].filter(b => Number(b.repeatMonths) > 0)
+.map(b => ({ b, due: ymd(new Date(+b.date.slice(0, 4), +b.date.slice(5, 7) - 1 + Number(b.repeatMonths), +b.date.slice(8, 10))) }))
+.filter(x => x.due <= soon && !(x.b.snooze && x.b.snooze > today))
+.sort((a, b) => a.due.localeCompare(b.due));
+}
+function homeDueCard(){
+const due = homeDue(); if (!due.length) return null;
+const today = todayStr();
+return el("div",{class:"hm-card"}, el("b",{text:"🔁 הגיע הזמן לקנות"}),
+...due.map(({ b, due }) => el("div",{style:"display:grid;gap:6px;border-top:1px solid var(--line);padding-top:8px"},
+el("div",{style:"display:flex;justify-content:space-between;gap:8px"}, el("b",{text:b.name}), el("span",{class:"pill " + (due < today ? "bad" : "warn"),text:due < today ? "באיחור" : "בקרוב"})),
+el("div",{class:"hint",text:`נקנה לאחרונה ב-${fmtDate(b.date)} (${money(Number(b.price) || 0)}) · מועד: ${fmtDate(due)}`}),
+el("div",{style:"display:flex;gap:8px;flex-wrap:wrap"},
+el("button",{class:"btn primary wr",type:"button",text:"קניתי",onclick:()=>openHomeBuy(null, null, { name: b.name, price: b.price, store: b.store, category: b.category, repeatMonths: b.repeatMonths })}),
+el("button",{class:"btn wr",type:"button",text:"תזכירו בעוד חודש",onclick:()=>{ save("home", b.id, { ...strip(b), snooze: ymd(new Date(Date.now() + 30 * 86400000)) }).catch(() => {}); toast("נדחה בחודש"); }}),
+el("button",{class:"btn ghost wr",type:"button",text:"להפסיק תזכורת",onclick:()=>{ save("home", b.id, { ...strip(b), repeatMonths: 0 }).catch(() => {}); toast("התזכורת הופסקה"); }})))));
 }
 })();
 </script>
