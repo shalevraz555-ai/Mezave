@@ -636,6 +636,14 @@ try { await deleteDoc(doc(fs, coll, id)); if (label) toast(label, 6000, undo); }
 }
 const newId = () => "i" + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
 const strip = it => { const { id, ...rest } = it; return rest; };
+function lowAlert(it, before, now){
+try {
+const mn = minOf(it); if (!(now < before)) return;
+const u = it.unit || "";
+if (now <= 0 && before > 0){ toast(`🛒 ${it.name} נגמר · נוסף לרשימת הקניות`, 4500); if (navigator.vibrate) navigator.vibrate(60); }
+else if (mn > 0 && now < mn && before >= mn){ toast(`⚠️ ${it.name}: נשאר ${fmtQty(now)} ${u} בלבד (מתחת למינימום ${fmtQty(mn)}) · נוסף לרשימת הקניות`, 4500); if (navigator.vibrate) navigator.vibrate(60); }
+} catch {}
+}
 function setQty(it, q){
 q = Math.max(0, Math.round(q*10)/10);
 pending.set(it.id, q); render();
@@ -643,14 +651,20 @@ clearTimeout(timers.get(it.id));
 timers.set(it.id, setTimeout(async () => {
 const cur = items.find(x => x.id === it.id); if (!cur) { pending.delete(it.id); return; }
 const val = pending.get(it.id);
-try { await save("items", it.id, { ...strip(cur), qty: val, updated: Date.now() }); } catch {}
+const before = Number(cur.qty) || 0;
+try { await save("items", it.id, { ...strip(cur), qty: val, updated: Date.now() }); lowAlert(cur, before, val); } catch {}
 if (pending.get(it.id) === val) pending.delete(it.id);
 render();
 }, 600));
 }
 /* ---------- render ---------- */
 function renderSoon(){ if (rafId) return; rafId = requestAnimationFrame(() => { rafId = 0; try { render(); } catch (e) { console.error(e); } }); }
+var lastRenderTab = "";
 function render(){
+const y = window.scrollY, same = lastRenderTab === ui.tab; lastRenderTab = ui.tab;
+try { renderInner(); } finally { if (same && Math.abs(window.scrollY - y) > 2) window.scrollTo(0, y); }
+}
+function renderInner(){
 document.body.dataset.tab = ui.tab;
 if (lazyStart) { if (ui.tab === "rcpt") lazyStart("receipts"); else if (ui.tab === "rcp") { lazyStart("recipes"); lazyStart("plan"); } else if (ui.tab === "home") lazyStart("home"); }
 renderStats(); renderNotice(); renderTalk();
@@ -687,7 +701,8 @@ if (mode === "loading") box.append(el("div",{class:"notice",text:"טוען את 
 else if (!navigator.onLine) box.append(el("div",{class:"notice",text:"אין חיבור לאינטרנט. השינויים נשמרים במכשיר ויסונכרנו כשהחיבור יחזור."}));
 renderExpNotice();
 }
-const missingExp = () => items.filter(it => !it.expiry && !it.noexp && !it.sample && qtyOf(it) > 0);
+const isProduce = it => it.category === "ירקות ופירות";
+const missingExp = () => items.filter(it => !it.expiry && !it.noexp && !isProduce(it) && !it.sample && qtyOf(it) > 0);
 function renderExpNotice(){
 const n = missingExp().length; if (!n || mode === "loading") return;
 $("#notice").append(el("div",{class:"notice"}, el("span",{text:`${n} מוצרים בלי תוקף`}), el("button",{class:"btn primary",type:"button",onclick:openExp,text:"השלמת תוקף"})));
@@ -731,7 +746,7 @@ if (s.expired) pills.push(el("span",{class:"pill exp",text: s.dl===-1 ? "פג א
 else if (s.soon) pills.push(el("span",{class:"pill soon",text: s.dl===0 ? "פג היום" : s.dl===1 ? "פג מחר" : `עוד ${s.dl} ימים`}));
 else pills.push(el("span",{class:"pill ok",text:"תוקף "+fmtDate(it.expiry)}));
 }
-else if (!it.expiry && !it.noexp && !it.sample && qn > 0) pills.push(el("span",{class:"pill sample",text:"תוקף לא ידוע"}));
+else if (!it.expiry && !it.noexp && !isProduce(it) && !it.sample && qn > 0) pills.push(el("span",{class:"pill sample",text:"תוקף לא ידוע"}));
 if (s.out) pills.push(el("span",{class:"pill bad",text:"נגמר"}));
 else if (s.low) pills.push(el("span",{class:"pill warn",text:"מלאי נמוך"}));
 if (it.sample) pills.push(el("span",{class:"pill sample",text:"דוגמה"}));
@@ -3019,13 +3034,15 @@ add(eggs, "waste", 1, 5, 11, 10);
 try { seedDemoMoves(); render(); } catch {}
 
 /* ---------- persistent undo ---------- */
+var undoT = 0;
 function pushUndo(u){ undoStack.push(u); if (undoStack.length > 15) undoStack.shift(); updateUndoChip(); }
 function updateUndoChip(){
 const c = document.getElementById("undo-chip"); if (!c) return;
-const now = Date.now(); while (undoStack.length && now - undoStack[0].t > 15 * 60e3) undoStack.shift();
+const now = Date.now(); while (undoStack.length && now - undoStack[0].t > 10000) undoStack.shift();
+clearTimeout(undoT); if (undoStack.length) undoT = setTimeout(updateUndoChip, Math.max(300, undoStack[0].t + 10000 - now + 60));
 const u = undoStack[undoStack.length - 1];
 if (!u){ c.hidden = true; return; }
-c.hidden = false; c.textContent = `↩ ביטול: ${u.name || "מוצר"} (${fmtQty(u.to)} ← ${fmtQty(u.from)})${undoStack.length > 1 ? " · +" + (undoStack.length - 1) : ""}`;
+c.hidden = false; c.textContent = `↩ ביטול: ${u.name || "מוצר"}${undoStack.length > 1 ? " (+" + (undoStack.length - 1) + ")" : ""}`;
 }
 async function undoLast(){
 const u = undoStack.pop(); updateUndoChip(); if (!u) return;
@@ -3039,7 +3056,6 @@ else deleteDoc(doc(fs, "moves", u.mid)).catch(() => {});
 toast(`${u.name || "המוצר"}: הפעולה בוטלה`, 2500); render();
 }
 document.getElementById("undo-chip").onclick = undoLast;
-setInterval(updateUndoChip, 60000);
 /* hide bottom nav while typing */
 document.addEventListener("focusin", e => { const t = e.target; if (t && t.matches && t.matches('input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=button]),textarea')) document.body.classList.add("kb"); });
 document.addEventListener("focusout", () => setTimeout(() => { const a = document.activeElement; if (!a || !a.matches || !a.matches("input,textarea")) document.body.classList.remove("kb"); }, 150));
