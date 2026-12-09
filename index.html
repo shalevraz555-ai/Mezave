@@ -249,6 +249,7 @@ body.ro .row .btn.ghost{display:none!important}
 <section id="view-shop" class="shelf" hidden>
 <div class="hint" id="est-line" hidden style="font-weight:600"></div>
 <div class="notice" id="trip-banner" hidden style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap"></div>
+<div id="fc-card" class="group" hidden></div>
 <div class="group">
 <h3>חסר או עומד להיגמר</h3>
 <div class="list" id="low-list"></div>
@@ -312,6 +313,7 @@ body.ro .row .btn.ghost{display:none!important}
 </div>
 <div class="field"><label for="f-code">ברקוד</label><input id="f-code" inputmode="numeric" autocomplete="off" dir="ltr" style="text-align:right" maxlength="32"><span class="hint" id="f-code-hint">אחרי ששומרים ברקוד, סריקה שלו תמצא את המוצר מיד</span></div>
 <div class="field" id="f-prices" hidden></div>
+<div class="field" id="f-moves" hidden></div>
 <div class="sheet-actions">
 <div style="display:flex;gap:8px">
 <button class="btn primary" type="submit">שמירה</button>
@@ -530,7 +532,7 @@ setTimeout(function(){var g=document.getElementById("gate-text");if(g&&g.textCon
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, deleteDoc, onSnapshot, updateDoc, arrayUnion, arrayRemove } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, deleteDoc, onSnapshot, query, orderBy, limit, updateDoc, arrayUnion, arrayRemove } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 const firebaseConfig = {
 apiKey: "AIzaSyAF8q-qdiuPKG87aBBhCQE8lwCx_Fo__90",
 authDomain: "stock-food-b7905.firebaseapp.com",
@@ -552,7 +554,7 @@ const CAT_HUE = {"יבשים":38,"שימורים":12,"מוצרי חלב":215,"ב
 const UNITS = ["יח׳","אריזה","ק״ג","גרם","ליטר","מ״ל","בקבוק","קופסה"];
 const SOON = 3; // days
 let mode = "loading", db = null;
-let items = [], extras = [], recipes = [], rcpErr = false, plans = [], planErr = false, metas = [], homes = [], homeErr = false, hMonth = "", hSeg = "buys";
+let items = [], extras = [], recipes = [], rcpErr = false, plans = [], planErr = false, metas = [], homes = [], homeErr = false, hMonth = "", hSeg = "buys", moves = [];
 const pending = new Map(); // id -> qty awaiting write
 const timers = new Map();
 const ui = { tab: "stock", loc: "הכל", focus: null, q: "", sort: "az", editId: null };
@@ -601,7 +603,7 @@ function fmtQty(n){ return Number.isInteger(n) ? String(n) : n.toFixed(1).replac
 const DEMO = new URLSearchParams(location.search).has("demo");
 /* אנשים עם גישה לצפייה בלבד: מוסיפים את המייל גם כאן וגם בחוקי Firestore */
 const VIEWERS = [];
-const collArr = c => c === "items" ? items : c === "shop" ? extras : c === "recipes" ? recipes : c === "plan" ? plans : c === "meta" ? metas : c === "home" ? homes : receipts;
+const collArr = c => c === "items" ? items : c === "shop" ? extras : c === "recipes" ? recipes : c === "plan" ? plans : c === "meta" ? metas : c === "home" ? homes : c === "moves" ? moves : receipts;
 function demoPut(coll, id, data){
 const arr = collArr(coll);
 const row = { id, ...data }, i = arr.findIndex(x => x.id === id);
@@ -609,7 +611,8 @@ if (i >= 0) arr[i] = row; else arr.push(row);
 render();
 if ($("#pl-overlay") && !$("#pl-overlay").hidden) renderPlan();
 }
-const putDoc = (coll, id, data) => DEMO ? (demoPut(coll, id, data), Promise.resolve()) : setDoc(doc(fs, coll, id), data);
+const putDocRaw = (coll, id, data) => DEMO ? (demoPut(coll, id, data), Promise.resolve()) : setDoc(doc(fs, coll, id), data);
+const putDoc = (coll, id, data) => { if (coll === "items") { try { logMove(id, data); } catch {} } return putDocRaw(coll, id, data); };
 async function save(coll, id, data){
 try { await putDoc(coll, id, data); }
 catch(e){ toast(e && e.code === "permission-denied" ? "אין לחשבון הזה הרשאה לשנות את המזווה" : "השמירה נכשלה, נסו שוב"); throw e; }
@@ -719,13 +722,15 @@ else if (!it.expiry && !it.noexp && !it.sample && qn > 0) pills.push(el("span",{
 if (s.out) pills.push(el("span",{class:"pill bad",text:"נגמר"}));
 else if (s.low) pills.push(el("span",{class:"pill warn",text:"מלאי נמוך"}));
 if (it.sample) pills.push(el("span",{class:"pill sample",text:"דוגמה"}));
+try { const f = forecast(it); if (f && f.days <= 21 && !s.out) pills.push(el("span",{class:"pill "+(f.days <= 3 ? "warn" : "ok"),text:"🔮 " + fcText(f)})); } catch {}
 const step = minOf(it) >= 1 || Number.isInteger(qn) ? 1 : 0.5;
 return el("div",{class:"row "+(s.expired?"exp":s.out?"bad":s.soon?"soon":s.low?"warn":"")},
 el("div",{class:"dot","aria-hidden":"true",style:`--h:${CAT_HUE[it.category] ?? 220}`,text:(it.name||"?").trim().charAt(0)}),
 el("div",{style:"min-width:0"},
 el("button",{class:"name",type:"button",onclick:()=>openSheet(it),text:it.name||"ללא שם"}),
 el("div",{class:"meta"}, it.by ? chipAv(it.by) : null, el("span",{text:[it.location,it.category].filter(Boolean).join(" · ")}), pills),
-qn > 0 ? el("button",{class:"btn ghost",type:"button",style:"padding:2px 10px;font-size:.85rem;margin-top:4px","aria-label":"נגמר: "+(it.name||""),onclick:()=>{ const prev = qtyOf(it); setQty(it,0); toast(`${it.name||"המוצר"} נגמר ונוסף לרשימת הקניות`, 6000, { label: "ביטול", fn: () => setQty(it, prev) }); },text:"נגמר"}) : null),
+qn > 0 ? el("button",{class:"btn ghost",type:"button",style:"padding:2px 10px;font-size:.85rem;margin-top:4px","aria-label":"נגמר: "+(it.name||""),onclick:()=>{ const prev = qtyOf(it); setQty(it,0); toast(`${it.name||"המוצר"} נגמר ונוסף לרשימת הקניות`, 6000, { label: "ביטול", fn: () => setQty(it, prev) }); },text:"נגמר"}) : null,
+qn > 0 ? el("button",{class:"btn ghost",type:"button",style:"padding:2px 10px;font-size:.85rem;margin-top:4px;margin-inline-start:6px","aria-label":"זרקתי: "+(it.name||""),onclick:()=>wasteDialog(it),text:"🗑 זרקתי"}) : null),
 el("div",{class:"stepper"},
 el("button",{type:"button","aria-label":"הוספה "+(it.name||""),onclick:()=>setQty(it,qn+step),text:"+"}),
 el("output",{}, fmtQty(qn), el("small",{text:it.unit||""})),
@@ -740,7 +745,7 @@ el("div",{class:"group"}, el("h3",{text:k}), el("div",{class:"list"}, arr.map(ro
 }
 function buyAmount(it){ const q=qtyOf(it), mn=minOf(it); return Math.max(1, Math.ceil(mn*2 - q)); }
 function renderShop(){
-renderTrip(); renderEstimate();
+renderTrip(); renderEstimate(); try { renderFc(); } catch {}
 const low = items.filter(needsBuying).sort((a,b)=>(a.name||"").localeCompare(b.name||"","he"));
 $("#low-list").replaceChildren(...(low.length ? low.map(it => {
 const n = buyAmount(it);
@@ -798,7 +803,7 @@ $("#f-min").value = it ? minOf(it) : 1;
 $("#f-exp").value = it?.expiry || "";
 $("#f-code").value = it?.barcode || preset.barcode || "";
 $("#f-code-hint").textContent = preset.barcode ? "ברקוד חדש. תנו למוצר שם פעם אחת, ובסריקה הבאה הוא יזוהה לבד." : "אחרי ששומרים ברקוד, סריקה שלו תמצא את המוצר מיד";
-renderPriceHistory(it);
+renderPriceHistory(it); try { renderMovesBox(it); } catch {}
 const del = $("#del"); del.hidden = !it; del.classList.remove("armed"); del.textContent = "מחיקה";
 $("#overlay").hidden = false;
 setTimeout(() => $("#f-name").focus(), 30);
@@ -1124,7 +1129,7 @@ console.error(err);
 let msg = String((err && (err.message || err.code)) || err || "").slice(0, 200);
 let ac = "אתחול App Check: " + (acErr ? "נכשל (" + acErr.slice(0,120) + ")" : appCheck ? "הצליח" : "לא בוצע");
 if (appCheck){ try { const t = await acMod.getToken(appCheck, false); ac += " · טוקן: " + (t && t.token ? "התקבל" : "ריק"); } catch(e2){ ac += " · טוקן נכשל: " + String((e2 && (e2.code || e2.message)) || e2).slice(0,160); } }
-msg += " | " + ac + " | גרסה 37";
+msg += " | " + ac + " | גרסה 38";
 st.replaceChildren(el("div",{class:"scan-result err"}, el("strong",{text:errText(err)}), msg ? el("small",{text:msg}) : null));
 $("#rc-start").hidden = false;
 } finally { rcBusy = false; }
@@ -1887,7 +1892,7 @@ render();
 if (DEMO) startDemo(); else {
 getRedirectResult(auth).catch(() => {});
 onAuthStateChanged(auth, user => {
-unsubs.forEach(u => u()); unsubs = []; items = []; extras = []; receipts = []; rcptErr = false; recipes = []; rcpErr = false; plans = []; planErr = false; metas = []; homes = []; homeErr = false;
+unsubs.forEach(u => u()); unsubs = []; items = []; extras = []; receipts = []; rcptErr = false; recipes = []; rcpErr = false; plans = []; planErr = false; metas = []; homes = []; homeErr = false; moves = [];
 if (!user){ showGate("ניהול המלאי של הבית, משותף לכל בני הבית.", { login: true }); return; }
 document.body.classList.toggle("ro", VIEWERS.map(v => v.toLowerCase()).includes(String(user.email || "").toLowerCase()));
 const a = $("#avatar"); if (user.photoURL){ a.src = user.photoURL; a.hidden = false; } else a.hidden = true;
@@ -1901,6 +1906,7 @@ unsubs.push(onSnapshot(collection(fs, "items"), snap => { items = snap.docs.map(
 unsubs.push(onSnapshot(collection(fs, "plan"), snap => { plans = snap.docs.map(d => ({ id: d.id, ...d.data() })); planErr = false; if ($("#pl-overlay") && !$("#pl-overlay").hidden) renderPlan(); }, e => { planErr = true; }));
 unsubs.push(onSnapshot(collection(fs, "recipes"), snap => { recipes = snap.docs.map(d => ({ id: d.id, ...d.data() })); rcpErr = false; render(); }, e => { rcpErr = true; if (ui.tab === "rcp") render(); }));
 unsubs.push(onSnapshot(collection(fs, "receipts"), snap => { receipts = snap.docs.map(d => ({ id: d.id, ...d.data() })); rcptErr = false; if (ui.tab === "rcpt") render(); }, e => { rcptErr = true; if (ui.tab === "rcpt") render(); }));
+unsubs.push(onSnapshot(query(collection(fs, "moves"), orderBy("ts", "desc"), limit(1500)), snap => { moves = snap.docs.map(d => ({ id: d.id, ...d.data() })); render(); }, () => {}));
 unsubs.push(onSnapshot(collection(fs, "home"), snap => { homes = snap.docs.map(d => ({ id: d.id, ...d.data() })); homeErr = false; if (ui.tab === "home") render(); }, e => { homeErr = true; if (ui.tab === "home") render(); }));
 let metaFirst = true, tripSeen = 0;
 unsubs.push(onSnapshot(collection(fs, "meta"), snap => {
@@ -2880,6 +2886,85 @@ el("button",{class:"btn primary wr",type:"button",text:"קניתי",onclick:()=>
 el("button",{class:"btn wr",type:"button",text:"תזכירו בעוד חודש",onclick:()=>{ save("home", b.id, { ...strip(b), snooze: ymd(new Date(Date.now() + 30 * 86400000)) }).catch(() => {}); toast("נדחה בחודש"); }}),
 el("button",{class:"btn ghost wr",type:"button",text:"להפסיק תזכורת",onclick:()=>{ save("home", b.id, { ...strip(b), repeatMonths: 0 }).catch(() => {}); toast("התזכורת הופסקה"); }})))));
 }
+
+/* ---------- movement journal, waste, forecast ---------- */
+var moveMark = null;
+var MV_LABEL = { buy: "קנייה", use: "שימוש", count: "ספירה", waste: "זריקה" };
+function logMove(id, d){
+const nq = Number(d.qty); if (!isFinite(nq)) return;
+const prev = items.find(x => x.id === id), pq = prev ? Number(prev.qty) || 0 : 0;
+const delta = Math.round((nq - pq) * 100) / 100; if (!delta) return;
+let type = delta > 0 ? "buy" : "use", source = "manual";
+if (moveMark && moveMark.id === id && Date.now() - moveMark.t < 20000 && delta < 0){ type = "waste"; moveMark = null; }
+else if (prev && d.counted && d.counted !== prev.counted){ type = "count"; source = "count"; }
+else if (delta > 0 && prev && (d.prices || []).length > (prev.prices || []).length) source = "receipt";
+const mv = { item: id, name: String(d.name || (prev && prev.name) || "").slice(0, 60), unit: d.unit || (prev && prev.unit) || "", type, qty: Math.abs(delta), prev: pq, next: nq, ts: Date.now(), source, by: meEmail() };
+const mid = "mv" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+if (DEMO){ moves.unshift({ id: mid, ...mv }); return; }
+setDoc(doc(fs, "moves", mid), mv).catch(() => {});
+}
+function wasteDialog(it){
+const have = qtyOf(it);
+hmForm("זרקתי: " + (it.name || ""), [
+{ id: "n", label: "כמה זרקתם (" + (it.unit || "יח׳") + ")", type: "number", value: Math.min(1, have), required: true }
+], async v => {
+const n = Math.min(have, Number(v.n) || 0); if (!(n > 0)){ toast("צריך כמות"); return false; }
+moveMark = { id: it.id, t: Date.now() };
+setQty(it, have - n);
+toast(`${it.name}: נרשמה זריקה של ${fmtQty(n)} ${it.unit || ""}`, 4000);
+});
+}
+function itemMoves(id){ return moves.filter(m => m.item === id); }
+function forecast(it){
+const q = qtyOf(it); if (!(q > 0)) return null;
+const ms = itemMoves(it.id); if (!ms.length) return null;
+const uses = ms.filter(m => m.type === "use" && m.qty > 0); if (uses.length < 3) return null;
+const now = Date.now(), DAY = 864e5, first = Math.min(...ms.map(m => m.ts));
+const span = Math.min(60, Math.max(7, (now - first) / DAY));
+const used = uses.filter(m => m.ts >= now - span * DAY).reduce((a, m) => a + m.qty, 0);
+const rate = used / span; if (!(rate > 0)) return null;
+const days = q / rate, n = uses.length;
+return { days, rate, n, conf: n >= 10 && span >= 21 ? 3 : n >= 5 ? 2 : 1 };
+}
+function fcText(f){
+const d = Math.round(f.days);
+return (d <= 1 ? "צפוי להיגמר תוך יום" : `צפוי להיגמר בעוד כ-${d} ימים`) + (f.conf === 1 ? " (הערכה ראשונית)" : "");
+}
+function fcList(){
+const out = [];
+for (const it of items){ try { const f = forecast(it); if (f && f.days <= 7 && !needsBuying(it)) out.push({ it, f }); } catch {} }
+return out.sort((a, b) => a.f.days - b.f.days).slice(0, 8);
+}
+function renderFc(){
+const box = document.getElementById("fc-card"); if (!box) return;
+const list = fcList().filter(x => !extras.some(e => !e.done && norm(e.text || "") === norm(x.it.name || "")));
+if (!list.length){ box.hidden = true; box.replaceChildren(); return; }
+box.hidden = false;
+box.replaceChildren(el("h3",{text:"🔮 צפויים להיגמר השבוע"}), el("div",{class:"list"}, list.map(({ it, f }) => el("div",{class:"shop-row"},
+el("div",{class:"grow"}, el("div",{style:"font-weight:700",text:it.name}), el("div",{class:"meta",text:`יש ${fmtQty(qtyOf(it))} ${it.unit || ""} · ${fcText(f)}`})),
+el("button",{class:"btn",type:"button",text:"לרשימה",onclick:async function(){ this.disabled = true; const u = auth.currentUser; await save("shop", newId(), { text: String(it.name || "").slice(0, 80), done: false, created: Date.now(), by: u?.email || meEmail(), byName: (u?.displayName || "").split(" ")[0] }).catch(() => {}); toast(`${it.name} נוסף לרשימה`); }})))));
+}
+function renderMovesBox(it){
+const box = document.getElementById("f-moves"); if (!box) return;
+const ms = it ? itemMoves(it.id).slice().sort((a, b) => b.ts - a.ts) : [];
+if (!ms.length){ box.hidden = true; box.replaceChildren(); return; }
+box.hidden = false;
+const f = forecast(it), wasted = ms.filter(m => m.type === "waste").reduce((a, m) => a + m.qty, 0);
+box.replaceChildren(...[el("label",{text:"היסטוריית תנועות"}),
+f ? el("div",{class:"notice",text:"🔮 " + fcText(f) + ` · צריכה ממוצעת ${fmtQty(Math.round(f.rate * 70) / 10)} ${it.unit || ""} בשבוע`}) : el("div",{class:"hint",text:"אחרי כמה שימושים תופיע כאן הערכה מתי המוצר ייגמר."}),
+wasted > 0 ? el("div",{class:"hint",text:`נזרק עד היום: ${fmtQty(wasted)} ${it.unit || ""}`}) : null,
+...ms.slice(0, 8).map(m => el("div",{class:"hint",text:`${new Date(m.ts).toLocaleDateString("he-IL", { day: "2-digit", month: "2-digit" })} · ${MV_LABEL[m.type] || m.type} ${m.type === "buy" ? "+" : "−"}${fmtQty(m.qty)} · יש ${fmtQty(m.next)}`}))].filter(Boolean));
+}
+function seedDemoMoves(){
+if (!DEMO || moves.length) return;
+const now = Date.now(), DAY = 864e5, milk = items.find(i => i.name === "חלב 3%"), eggs = items.find(i => i.name === "ביצים L");
+const add = (it, type, q, daysAgo, prev, next) => it && moves.push({ id: "mvd" + moves.length, item: it.id, name: it.name, unit: it.unit, type, qty: q, prev, next, ts: now - daysAgo * DAY, source: "manual", by: "demo@local" });
+[[20,1],[17,1],[14,1],[11,1],[9,1],[6,1],[4,1],[2,1]].forEach(([d, q]) => add(milk, "use", q, d, 4, 3));
+add(milk, "buy", 4, 21, 0, 4); add(milk, "buy", 4, 7, 0, 4);
+[[16,2],[13,3],[10,2],[7,3],[3,2]].forEach(([d, q]) => add(eggs, "use", q, d, 12, 10));
+add(eggs, "waste", 1, 5, 11, 10);
+}
+try { seedDemoMoves(); render(); } catch {}
 })();
 </script>
 </body>
