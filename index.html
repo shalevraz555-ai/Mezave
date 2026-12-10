@@ -117,6 +117,11 @@ select.sort{border:1px solid var(--line);background:var(--surface);border-radius
 .row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 14px;border-top:1px solid var(--line)}
 .dot{width:44px;height:44px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:1.1rem;background:hsl(var(--h,220) 70% var(--dot-bg));color:hsl(var(--h,220) 60% var(--dot-fg))}
 .row:first-child{border-top:0}
+.gblock{display:contents}
+.gblock>.row:first-child{border-top:1px solid var(--line)}
+.list>.gblock:first-child>.row:first-child{border-top:0}
+.batches{border-inline-start:4px solid var(--accent);margin-inline-start:14px;background:var(--surface-2)}
+.batches .row{padding-block:8px}
 .row.warn{background:var(--warn-bg)}
 .row.bad{background:var(--bad-bg);box-shadow:inset 0 0 0 2px var(--bad)}
 .row.soon{background:var(--soon-bg);box-shadow:inset 0 0 0 2px var(--soon-ring)}
@@ -565,7 +570,7 @@ const CAT_HUE = {"יבשים":38,"שימורים":12,"מוצרי חלב":215,"ב
 const UNITS = ["יח׳","אריזה","ק״ג","גרם","ליטר","מ״ל","בקבוק","קופסה"];
 const SOON = 3; // days
 let mode = "loading", db = null;
-let items = [], extras = [], recipes = [], rcpErr = false, plans = [], planErr = false, metas = [], homes = [], homeErr = false, hMonth = "", hSeg = "buys", moves = [], rowCache = new Map(), undoStack = [], noLog = false, rcReady = false, lazyStart = null, rafId = 0;
+let items = [], extras = [], recipes = [], rcpErr = false, plans = [], planErr = false, metas = [], homes = [], homeErr = false, hMonth = "", hSeg = "buys", moves = [], rowCache = new Map(), gqMemo = null, gqVer = 0, expanded = new Set(), undoStack = [], noLog = false, rcReady = false, lazyStart = null, rafId = 0;
 const pending = new Map(); // id -> qty awaiting write
 const timers = new Map();
 const ui = { tab: "stock", loc: "הכל", focus: null, q: "", sort: "az", editId: null };
@@ -598,17 +603,27 @@ function fmtDate(exp){ const [y,m,d]=exp.split("-"); return d+"."+m+"."+y.slice(
 /* ---------- item state ---------- */
 const qtyOf = it => pending.has(it.id) ? pending.get(it.id) : (Number(it.qty) || 0);
 const minOf = it => Number(it.min) || 0;
+function gNorm(x){ return String(x || "").replace(/\s+/g, " ").trim().toLowerCase(); }
+function gKey(it){ return gNorm(it.name) + "|" + gNorm(it.unit); }
+function groupInfo(it){
+if (!gqMemo || gqMemo.items !== items || gqMemo.ver !== gqVer){
+const m = new Map();
+for (const x of items){ const k = gKey(x); let g = m.get(k); if (!g){ g = { qty: 0, min: 0, rep: x, n: 0 }; m.set(k, g); } g.qty += qtyOf(x); g.min = Math.max(g.min, minOf(x)); g.n++; }
+gqMemo = { items, ver: gqVer, m };
+}
+return gqMemo.m.get(gKey(it)) || { qty: qtyOf(it), min: minOf(it), rep: it, n: 1 };
+}
 function status(it){
-const dl = daysLeft(it.expiry), q = qtyOf(it), mn = minOf(it);
+const dl = daysLeft(it.expiry), q = qtyOf(it), g = groupInfo(it), mn = g.min, tq = g.qty;
 return {
 dl,
 expired: dl !== null && dl < 0 && q > 0,
 soon: dl !== null && dl >= 0 && dl <= SOON && q > 0,
-out: q <= 0,
-low: q > 0 && mn > 0 && q < mn,
+out: tq <= 0,
+low: tq > 0 && mn > 0 && tq < mn,
 };
 }
-const needsBuying = it => { const s=status(it); return s.out || s.low; };
+const needsBuying = it => { const s = status(it); return (s.out || s.low) && groupInfo(it).rep.id === it.id; };
 function fmtQty(n){ return Number.isInteger(n) ? String(n) : n.toFixed(1).replace(/\.0$/,""); }
 /* ---------- storage: Firestore (works offline, syncs when back online) ---------- */
 const DEMO = new URLSearchParams(location.search).has("demo");
@@ -638,22 +653,22 @@ const newId = () => "i" + Date.now().toString(36) + Math.random().toString(36).s
 const strip = it => { const { id, ...rest } = it; return rest; };
 function lowAlert(it, before, now){
 try {
-const mn = minOf(it); if (!(now < before)) return;
-const u = it.unit || "";
-if (now <= 0 && before > 0){ toast(`🛒 ${it.name} נגמר · נוסף לרשימת הקניות`, 4500); if (navigator.vibrate) navigator.vibrate(60); }
-else if (mn > 0 && now < mn && before >= mn){ toast(`⚠️ ${it.name}: נשאר ${fmtQty(now)} ${u} בלבד (מתחת למינימום ${fmtQty(mn)}) · נוסף לרשימת הקניות`, 4500); if (navigator.vibrate) navigator.vibrate(60); }
+if (!(now < before)) return;
+const g = groupInfo(it), mn = g.min, nowT = g.qty, beforeT = nowT + (before - now), u = it.unit || "";
+if (nowT <= 0 && beforeT > 0){ toast(`🛒 ${it.name} נגמר · נוסף לרשימת הקניות`, 4500); if (navigator.vibrate) navigator.vibrate(60); }
+else if (mn > 0 && nowT < mn && beforeT >= mn){ toast(`⚠️ ${it.name}: נשאר ${fmtQty(nowT)} ${u} בלבד (מתחת למינימום ${fmtQty(mn)}) · נוסף לרשימת הקניות`, 4500); if (navigator.vibrate) navigator.vibrate(60); }
 } catch {}
 }
 function setQty(it, q){
 q = Math.max(0, Math.round(q*10)/10);
-pending.set(it.id, q); render();
+pending.set(it.id, q); gqVer++; render();
 clearTimeout(timers.get(it.id));
 timers.set(it.id, setTimeout(async () => {
 const cur = items.find(x => x.id === it.id); if (!cur) { pending.delete(it.id); return; }
 const val = pending.get(it.id);
 const before = Number(cur.qty) || 0;
 try { await save("items", it.id, { ...strip(cur), qty: val, updated: Date.now() }); lowAlert(cur, before, val); } catch {}
-if (pending.get(it.id) === val) pending.delete(it.id);
+if (pending.get(it.id) === val){ pending.delete(it.id); gqVer++; }
 render();
 }, 600));
 }
@@ -684,7 +699,7 @@ if (ui.tab === "stock") renderStock(); else if (ui.tab === "shop") renderShop();
 }
 function renderStats(){
 let expired=0, soon=0, low=0;
-for (const it of items){ const s=status(it); if (s.expired) expired++; else if (s.soon) soon++; if (s.out||s.low) low++; }
+for (const it of items){ const s=status(it); if (s.expired) expired++; else if (s.soon) soon++; if (needsBuying(it)) low++; }
 const mk = (key, n, label, cls) => el("button",{class:"stat "+(n?cls:""), type:"button", "aria-pressed": ui.focus===key,
 onclick:()=>{ ui.focus = ui.focus===key ? null : key; ui.tab="stock"; render(); }},
 el("b",{text:n}), el("span",{text:label}));
@@ -764,17 +779,49 @@ el("button",{type:"button","aria-label":"הוספה "+(it.name||""),onclick:()=>
 el("output",{}, fmtQty(qn), el("small",{text:it.unit||""})),
 el("button",{type:"button","aria-label":"הורדה "+(it.name||""),onclick:()=>setQty(it,qn-step),disabled:qn<=0,text:"−"})));
 };
-const rowSig = it => { let f = ""; try { const x = forecast(it); f = x ? fcText(x) : ""; } catch {} return JSON.stringify(it) + "|" + qtyOf(it) + "|" + todayStr() + "|" + f + "|" + (it.by ? profOf(it.by).emoji + profOf(it.by).color : ""); };
+const rowSig = it => { let f = ""; try { const x = forecast(it); f = x ? fcText(x) : ""; } catch {} const gi = groupInfo(it); return JSON.stringify(it) + "|" + gi.qty + "/" + gi.min + "/" + gi.n + "|" + qtyOf(it) + "|" + todayStr() + "|" + f + "|" + (it.by ? profOf(it.by).emoji + profOf(it.by).color : ""); };
 const rows = it => { const sig = rowSig(it), c = rowCache.get(it.id); if (c && c.sig === sig) return c.node; const node = buildRow(it); rowCache.set(it.id, { sig, node }); return node; };
 if (rowCache.size > items.length + 40) for (const k of [...rowCache.keys()]) if (!items.some(i => i.id === k)) rowCache.delete(k);
+const gmap = new Map();
+for (const it of list){ const k = gKey(it); if (!gmap.has(k)) gmap.set(k, []); gmap.get(k).push(it); }
+const expOf = b => { const d = daysLeft(b.expiry); return d === null ? 1e9 : d; };
+const groupRow = (k, g) => {
+const live = g.filter(b => qtyOf(b) > 0), basis = live.length ? live : g;
+const byExp = basis.slice().sort((a, b) => expOf(a) - expOf(b));
+const first = byExp[0], last = byExp[byExp.length - 1];
+const tot = g.reduce((a, b) => a + qtyOf(b), 0), st = live.map(status), gi = groupInfo(g[0]);
+const worst = st.some(x => x.expired) ? "exp" : st.some(x => x.soon) ? "soon" : gi.qty <= 0 ? "bad" : (gi.min > 0 && gi.qty < gi.min) ? "warn" : "";
+const fs0 = status(first), pills = [el("span",{class:"pill sample",text:`${g.length} אצוות`})];
+if (live.length && fs0.dl !== null){
+if (fs0.expired) pills.push(el("span",{class:"pill exp",text: fs0.dl === -1 ? "פג אתמול" : `פג לפני ${-fs0.dl} ימים`}));
+else if (fs0.soon) pills.push(el("span",{class:"pill soon",text: fs0.dl === 0 ? "פג היום" : fs0.dl === 1 ? "פג מחר" : `הקרוב: עוד ${fs0.dl} ימים`}));
+else pills.push(el("span",{class:"pill ok",text:"הקרוב: "+fmtDate(first.expiry)}));
+}
+if (gi.qty <= 0) pills.push(el("span",{class:"pill bad",text:"נגמר"}));
+else if (gi.min > 0 && gi.qty < gi.min) pills.push(el("span",{class:"pill warn",text:"מלאי נמוך"}));
+const step = gi.min >= 1 || Number.isInteger(tot) ? 1 : 0.5, open = expanded.has(k), nm = first.name || "";
+const head = el("div",{class:"row "+worst},
+el("div",{class:"dot","aria-hidden":"true",style:`--h:${CAT_HUE[first.category] ?? 220}`,text:(nm || "?").trim().charAt(0)}),
+el("div",{style:"min-width:0"},
+el("button",{class:"name",type:"button",onclick:()=>openSheet(first),text:nm || "ללא שם"}),
+el("div",{class:"meta"}, el("span",{text:[first.location, first.category].filter(Boolean).join(" · ")}), pills),
+el("button",{class:"btn ghost",type:"button","aria-expanded":String(open),style:"padding:2px 10px;font-size:.85rem;margin-top:4px",onclick:()=>{ if (expanded.has(k)) expanded.delete(k); else expanded.add(k); render(); },text:open ? "הסתרת האצוות ▴" : "הצגת האצוות ▾"})),
+el("div",{class:"stepper"},
+el("button",{type:"button","aria-label":"הוספה "+nm,onclick:()=>setQty(last, qtyOf(last) + step),text:"+"}),
+el("output",{}, fmtQty(Math.round(tot * 10) / 10), el("small",{text:first.unit || ""})),
+el("button",{type:"button","aria-label":"הורדה "+nm,disabled:tot <= 0,onclick:()=>{ const src = byExp.find(b => qtyOf(b) > 0); if (src) setQty(src, qtyOf(src) - step); },text:"−"})));
+return el("div",{class:"gblock"}, head, open ? el("div",{class:"batches"}, g.slice().sort((a, b) => expOf(a) - expOf(b)).map(rows)) : null);
+};
+const done = new Set();
+const nodesFor = arr => { const out = []; for (const it of arr){ const k = gKey(it); if (done.has(k)) continue; done.add(k); const g = gmap.get(k), live = g.filter(b => qtyOf(b) > 0); if (g.length === 1) out.push(rows(it)); else if (live.length <= 1 && !expanded.has(k)) out.push(rows(live[0] || g[0])); else out.push(groupRow(k, g)); } return out; };
 if (ui.sort === "name"){
 const groups = new Map();
 for (const it of list){ const k = it.category || "אחר"; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
 host.replaceChildren(...[...groups].sort((a,b)=>a[0].localeCompare(b[0],"he")).map(([k,arr]) =>
-el("div",{class:"group"}, el("h3",{text:k}), el("div",{class:"list"}, arr.map(rows)))));
-} else host.replaceChildren(el("div",{class:"list"}, list.map(rows)));
+el("div",{class:"group"}, el("h3",{text:k}), el("div",{class:"list"}, nodesFor(arr)))));
+} else host.replaceChildren(el("div",{class:"list"}, nodesFor(list)));
 }
-function buyAmount(it){ const q=qtyOf(it), mn=minOf(it); return Math.max(1, Math.ceil(mn*2 - q)); }
+function buyAmount(it){ const g=groupInfo(it), q=g.qty, mn=g.min; return Math.max(1, Math.ceil(mn*2 - q)); }
 function renderShop(){
 renderTrip(); renderEstimate(); try { renderFc(); } catch {}
 const low = items.filter(needsBuying).sort((a,b)=>(a.name||"").localeCompare(b.name||"","he"));
@@ -1910,6 +1957,7 @@ const mk = (name, location, category, qty, unit, min, exp, prices = [], noexp = 
 items.push(
 mk("חלב 3%","מקרר","מוצרי חלב",2,"יח׳",2,2,[[-75,"שופרסל",6.9,1],[-40,"רמי לוי",6.4,1],[-6,"שופרסל",7.4,1]]),
 mk("יוגורט טבעי","מקרר","מוצרי חלב",1,"יח׳",2,-1),
+mk("יוגורט טבעי","מקרר","מוצרי חלב",3,"יח׳",2,9),
 mk("גבינה לבנה 5%","מקרר","מוצרי חלב",1,"יח׳",1,9),
 mk("ביצים L","מקרר","ביצים",10,"יח׳",6,14,[[-50,"רמי לוי",27,1],[-8,"שופרסל",29.9,1]]),
 mk("עגבניות","מקרר","ירקות ופירות",1.5,"ק״ג",1,null),
