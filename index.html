@@ -118,6 +118,19 @@ select.sort{border:1px solid var(--line);background:var(--surface);border-radius
 .dot{width:44px;height:44px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:1.1rem;background:hsl(var(--h,220) 70% var(--dot-bg));color:hsl(var(--h,220) 60% var(--dot-fg))}
 .row:first-child{border-top:0}
 .gblock{display:contents}
+.row[data-id]{touch-action:pan-y;position:relative;transition:transform .18s ease,background .18s}
+.row.sw-active{transition:none}
+.row[data-sw]::after{content:attr(data-swl);position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:1.3rem;opacity:.4;pointer-events:none}
+.row[data-sw=out]{background:color-mix(in srgb,#2e7d32 22%,var(--surface))}
+.row[data-sw=waste]{background:color-mix(in srgb,#ef6c00 22%,var(--surface))}
+.drag-h{touch-action:none;cursor:grab;padding:4px 8px;color:var(--muted);font-size:1.25rem;line-height:1;user-select:none}
+.shop-row.dragging{opacity:.7;background:var(--surface-2)}
+#st-overlay.big .sheet{background:#fff;color:#000}
+#st-overlay.big #st-body .btn{font-size:1.6rem;min-height:84px;border:3px solid #000;background:#fff;color:#000}
+#st-overlay.big #st-body .btn[aria-pressed="true"]{opacity:.45;background:#ddd}
+#st-overlay.big #st-body h3{font-size:1.5rem;color:#000}
+#st-overlay.big .hint{color:#222;font-size:1.1rem}
+#exp-banner .notice,#wk-card .notice{display:grid;gap:8px}
 .set-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
 .set-row select,.set-row input{max-width:55%}
 #set-overlay h3{margin:10px 0 0;font-size:.95rem;color:var(--muted)}
@@ -239,6 +252,8 @@ body.ro .row .btn.ghost{display:none!important}
 <div id="notice"></div>
 <div id="talk" class="talk" hidden role="button" tabindex="0" aria-label="הודעה מהמזווה, לחיצה להודעה אחרת"></div>
 <section id="view-stock" class="shelf">
+<div id="exp-banner" hidden></div>
+<div id="wk-card" hidden></div>
 <div class="filters">
 <input class="search" id="q" type="search" placeholder="חיפוש מוצר…" aria-label="חיפוש מוצר">
 <button class="btn" id="cook-btn" type="button">מה לבשל?</button>
@@ -382,10 +397,25 @@ body.ro .row .btn.ghost{display:none!important}
 <div class="set-row"><span>מחירי מוצרים</span><button class="btn ghost" id="sx-btn" type="button">פתיחה</button></div>
 <h3>נתונים</h3>
 <div class="set-row"><span>גיבוי, ייצוא וייבוא</span><button class="btn ghost" id="bk-btn" type="button" aria-label="גיבוי וייצוא">פתיחה</button></div>
+<div class="set-row"><span>מה קרה לאחרונה</span><button class="btn ghost" id="set-act" type="button">פתיחה</button></div>
 <div class="set-row"><span>סל מחזור</span><button class="btn ghost" id="set-trash" type="button">פתיחה</button></div>
 <h3>על האפליקציה</h3>
+<div class="set-row"><span>הדרכה קצרה</span><button class="btn ghost" id="set-ob" type="button">הצגה</button></div>
 <div class="set-row"><span id="set-ver">גרסה</span><button class="btn ghost" id="set-wn" type="button">מה חדש</button></div>
 <div class="sheet-actions"><button class="btn danger" id="logout-btn" type="button">יציאה מהחשבון</button><button class="btn ghost" type="button" id="set-close">סגירה</button></div>
+</div>
+</div>
+<div class="overlay" id="ob-overlay" hidden dir="rtl" lang="he">
+<div class="sheet" role="dialog" aria-label="הדרכה" style="gap:14px">
+<div id="ob-body" style="display:grid;gap:12px"></div>
+<div class="sheet-actions"><button class="btn primary" type="button" id="ob-next">הבא</button><button class="btn ghost" type="button" id="ob-skip">דילוג</button></div>
+</div>
+</div>
+<div class="overlay" id="act-overlay" hidden dir="rtl" lang="he">
+<div class="sheet" role="dialog" aria-labelledby="act-title" style="max-height:88vh;overflow:auto">
+<h2 id="act-title">מה קרה לאחרונה</h2>
+<div id="act-list" style="display:grid;gap:6px"></div>
+<div class="sheet-actions"><span></span><button class="btn ghost" type="button" id="act-close">סגירה</button></div>
 </div>
 </div>
 <div class="overlay" id="tr-overlay" hidden dir="rtl" lang="he">
@@ -419,6 +449,9 @@ body.ro .row .btn.ghost{display:none!important}
 <button class="btn" type="button" id="bk-import">ייבוא מוצרים מקובץ CSV</button>
 <input type="file" id="bk-import-file" accept=".csv,text/csv,text/plain" hidden>
 <p class="hint">ה־CSV נפתח באקסל או ב־Google Sheets. קובץ ה־JSON שומר את כל הנתונים כדי שאפשר יהיה לשחזר אותם.</p>
+<h3 style="margin:10px 0 0;font-size:.95rem;color:var(--muted)">גיבויים אוטומטיים (שבועיים)</h3>
+<div id="bk-auto" style="display:grid;gap:6px"></div>
+<button class="btn" type="button" id="bk-now">גבו עכשיו</button>
 <div class="sheet-actions"><button class="btn ghost" type="button" id="bk-close">סגירה</button></div>
 </div>
 </div>
@@ -430,6 +463,7 @@ body.ro .row .btn.ghost{display:none!important}
 <div class="sheet-actions" style="position:sticky;bottom:0;background:var(--surface);padding-top:8px">
 <button class="btn primary" type="button" id="st-done" style="flex:1">סיימתי</button>
 <button class="btn" type="button" id="st-route">סדר המסלול</button>
+<button class="btn" type="button" id="st-big" aria-pressed="false">🔆 גדול</button>
 <button class="btn ghost" type="button" id="st-close">סגירה</button>
 </div>
 </div>
@@ -618,7 +652,7 @@ const CAT_HUE = {"יבשים":38,"שימורים":12,"מוצרי חלב":215,"ב
 const UNITS = ["יח׳","אריזה","ק״ג","גרם","ליטר","מ״ל","בקבוק","קופסה"];
 let SOON = 3; // days (changeable in settings)
 let mode = "loading", db = null;
-let items = [], extras = [], recipes = [], rcpErr = false, plans = [], planErr = false, metas = [], homes = [], homeErr = false, hMonth = "", hSeg = "buys", moves = [], rowCache = new Map(), trash = [], namesSig = "", gqMemo = null, gqVer = 0, expanded = new Set(), undoStack = [], noLog = false, rcReady = false, lazyStart = null, rafId = 0;
+let items = [], extras = [], recipes = [], rcpErr = false, plans = [], planErr = false, metas = [], homes = [], homeErr = false, hMonth = "", hSeg = "buys", moves = [], rowCache = new Map(), trash = [], backups = [], backupBusy = false, ckOnly = false, namesSig = "", gqMemo = null, gqVer = 0, expanded = new Set(), undoStack = [], noLog = false, rcReady = false, lazyStart = null, rafId = 0;
 const pending = new Map(); // id -> qty awaiting write
 const timers = new Map();
 const ui = { tab: "stock", loc: "הכל", focus: null, q: "", sort: (() => { try { return localStorage.getItem("sortDef") || "az"; } catch { return "az"; } })(), editId: null };
@@ -741,6 +775,8 @@ function renderInner(){
 document.body.dataset.tab = ui.tab;
 try { const st = metas.find(x => x.id === "settings"); SOON = Math.min(14, Math.max(1, Number(st && st.soon) || 3)); } catch {}
 try { refreshNames(); } catch {}
+try { renderExpBanner(); } catch {}
+try { wkSummary(); } catch {}
 if (lazyStart) { if (ui.tab === "rcpt") lazyStart("receipts"); else if (ui.tab === "rcp") { lazyStart("recipes"); lazyStart("plan"); } else if (ui.tab === "home") lazyStart("home"); }
 renderStats(); renderNotice(); renderTalk();
 $("#tab-stock").setAttribute("aria-selected", ui.tab === "stock");
@@ -807,11 +843,15 @@ else list.sort((a,b) => urgency(a)-urgency(b) || exp(a)-exp(b) || byName(a,b));
 const host = $("#stock-list");
 if (!items.length && mode !== "loading"){
 host.replaceChildren(el("div",{class:"list"},el("div",{class:"empty"},
-el("p",{text:"המזווה ריק עדיין."}),
-el("button",{class:"btn primary",type:"button",onclick:()=>openSheet(),text:"הוספת המוצר הראשון"}))));
+el("p",{style:"font-weight:700;font-size:1.1rem;margin:0",text:"המזווה ריק עדיין 🥫"}),
+el("p",{class:"hint",text:"הדרך הכי מהירה להתחיל: לצלם קבלה אחרונה מהסופר."}),
+el("div",{style:"display:flex;gap:8px;flex-wrap:wrap;justify-content:center"},
+el("button",{class:"btn primary",type:"button",onclick:()=>$("#rc-btn").click(),text:"📷 צילום קבלה"}),
+el("button",{class:"btn",type:"button",onclick:()=>$("#scan-btn").click(),text:"ברקוד"}),
+el("button",{class:"btn",type:"button",onclick:()=>openSheet(),text:"הוספה ידנית"})))));
 return;
 }
-if (!list.length){ host.replaceChildren(el("div",{class:"list"},el("div",{class:"empty",text:"אין מוצרים שמתאימים לסינון."}))); return; }
+if (!list.length){ host.replaceChildren(el("div",{class:"list"},el("div",{class:"empty"}, el("p",{text:"אין מוצרים שמתאימים לסינון."}), el("button",{class:"btn",type:"button",text:"ניקוי סינון",onclick:()=>{ ui.loc = "הכל"; ui.focus = null; ui.q = ""; $("#q").value = ""; render(); }})))); return; }
 // group by category when sorted by name, otherwise one list
 const buildRow = it => {
 const s = status(it), qn = qtyOf(it);
@@ -840,7 +880,7 @@ el("output",{}, fmtQty(qn), el("small",{text:it.unit||""})),
 el("button",{type:"button","aria-label":"הורדה "+(it.name||""),onclick:()=>setQty(it,qn-step),disabled:qn<=0,text:"−"})));
 };
 const rowSig = it => { let f = ""; try { const x = forecast(it); f = x ? fcText(x) : ""; } catch {} const gi = groupInfo(it); return SOON + "|" + JSON.stringify(it) + "|" + gi.qty + "/" + gi.min + "/" + gi.n + "|" + qtyOf(it) + "|" + todayStr() + "|" + f + "|" + (it.by ? profOf(it.by).emoji + profOf(it.by).color : ""); };
-const rows = it => { const sig = rowSig(it), c = rowCache.get(it.id); if (c && c.sig === sig) return c.node; const node = buildRow(it); rowCache.set(it.id, { sig, node }); return node; };
+const rows = it => { const sig = rowSig(it), c = rowCache.get(it.id); if (c && c.sig === sig) return c.node; const node = buildRow(it); node.dataset.id = it.id; rowCache.set(it.id, { sig, node }); return node; };
 if (rowCache.size > items.length + 40) for (const k of [...rowCache.keys()]) if (!items.some(i => i.id === k)) rowCache.delete(k);
 const gmap = new Map();
 for (const it of list){ const k = gKey(it); if (!gmap.has(k)) gmap.set(k, []); gmap.get(k).push(it); }
@@ -894,14 +934,15 @@ el("div",{class:"meta",text:`יש ${fmtQty(qtyOf(it))} ${it.unit||""}${minOf(it)
 el("button",{class:"btn",type:"button",onclick:()=>{ setQty(it, qtyOf(it)+n); toast(`${it.name}: נוספו ${n} ${it.unit||""} למלאי`); },
 text:`קניתי +${n}`}));
 }) : [el("div",{class:"empty",text:"כל המלאי מעל המינימום."})]));
-const ex = [...extras].sort((a,b)=>(a.done?1:0)-(b.done?1:0)||(a.text||"").localeCompare(b.text||"","he"));
-$("#extra-list").replaceChildren(...(ex.length ? ex.map(x => el("label",{class:"shop-row"+(x.done?" done":"")},
+const ex = [...extras].sort((a,b)=>(a.done?1:0)-(b.done?1:0)||(a.order ?? 1e9)-(b.order ?? 1e9)||(a.text||"").localeCompare(b.text||"","he"));
+$("#extra-list").replaceChildren(...(ex.length ? ex.map(x => el("label",{class:"shop-row"+(x.done?" done":""),"data-id":x.id},
+el("span",{class:"drag-h","aria-label":"גרירה לשינוי סדר",role:"img",text:"⠿"}),
 el("input",{type:"checkbox",checked:!!x.done,onchange:e=>save("shop",x.id,{...strip(x),done:e.target.checked}).catch(()=>{})}),
 x.by ? chipAv(x.by) : null,
 el("span",{class:"grow",text:x.text}),
 x.sample ? el("span",{class:"pill sample",text:"דוגמה"}) : null,
 el("button",{class:"btn ghost",type:"button","aria-label":"הסרה "+x.text,onclick:e=>{e.preventDefault();removeDoc("shop",x.id,"הפריט הוסר מהרשימה");},text:"✕"})
-)) : [el("div",{class:"empty",text:"אין פריטים נוספים."})]));
+)) : [el("div",{class:"empty",text:"אין פריטים נוספים. כתבו למעלה משהו שחסר, והוא יופיע כאן."})]));
 }
 /* ---------- edit sheet ---------- */
 function fillSelect(sel, opts){ sel.replaceChildren(...opts.map(o => el("option",{value:o,text:o}))); }
@@ -1293,7 +1334,7 @@ console.error(err);
 let msg = String((err && (err.message || err.code)) || err || "").slice(0, 200);
 let ac = "אתחול App Check: " + (acErr ? "נכשל (" + acErr.slice(0,120) + ")" : appCheck ? "הצליח" : "לא בוצע");
 if (appCheck){ try { const t = await acMod.getToken(appCheck, false); ac += " · טוקן: " + (t && t.token ? "התקבל" : "ריק"); } catch(e2){ ac += " · טוקן נכשל: " + String((e2 && (e2.code || e2.message)) || e2).slice(0,160); } }
-msg += " | " + ac + " | גרסה 42";
+msg += " | " + ac + " | גרסה 43";
 st.replaceChildren(el("div",{class:"scan-result err"}, el("strong",{text:errText(err)}), msg ? el("small",{text:msg}) : null));
 $("#rc-start").hidden = false; rcDone("🧾 קריאת הקבלה נכשלה · לחצו לפתיחה");
 } finally { rcBusy = false; }
@@ -1420,6 +1461,7 @@ if ("Notification" in window && Notification.permission === "default") Notificat
 $("#clear-done").onclick = async () => {
 const done = extras.filter(x => x.done);
 if (!done.length){ toast("אין פריטים מסומנים"); return; }
+if (done.length > 5 && !(await askOk(`למחוק ${done.length} פריטים?`, "כל הפריטים המסומנים יוסרו מהרשימה.", "מחיקה"))) return;
 for (const x of done) await removeDoc("shop", x.id);
 toast("הפריטים המסומנים הוסרו");
 };
@@ -1497,7 +1539,7 @@ const on = stChecked.has(e.key);
 return el("button",{type:"button",class:"btn"+(on?" ghost":""),"aria-pressed":on,
 style:`display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:start;min-height:58px;font-size:1.15rem;width:100%;${on?"opacity:.55;text-decoration:line-through":""}`,
 onclick:()=>tripToggle(e.key, !on)},
-el("span",{style:"font-weight:700",text:(on?"✓ ":"")+e.name}),
+el("span",{}, el("span",{style:"font-weight:700;display:block",text:(on?"✓ ":"")+e.name}), upHint(e)),
 el("span",{class:"hint",text:e.qty ? `${fmtQty(e.qty)} ${e.unit}`.trim() : ""}));
 };
 const parts = [];
@@ -1780,7 +1822,7 @@ const soon = inStock.filter(it => it.expiry && dl(it) !== null && dl(it) >= 0 &&
 const fresh = inStock.filter(it => !(it.expiry && dl(it) !== null && dl(it) < 0));
 return { soon, fresh };
 }
-function openCook(){ ckFresh = false; $("#ck-overlay").hidden = false; renderCook(); }
+function openCook(o){ ckOnly = !!(o && o.only === true); ckFresh = false; $("#ck-overlay").hidden = false; renderCook(); }
 function closeCook(){ if (ckBusy) return; $("#ck-overlay").hidden = true; }
 function renderCook(result, errMsg){
 const body = $("#ck-body"), { soon, fresh } = cookInputs();
@@ -1821,12 +1863,13 @@ body.replaceChildren(...[...cards, el("button",{class:"btn ghost",type:"button",
 }
 async function askCook(){
 const { soon, fresh } = cookInputs();
+const pool = ckOnly && soon.length ? [...soon.filter(it => (daysLeft(it.expiry) ?? 9) <= 3), ...fresh.filter(it => STAPLES.includes(rnorm(it.name)))] : fresh;
 const fmt = it => `${it.name} (${fmtQty(qtyOf(it))} ${it.unit || ""})`.replace(" )", ")");
 const prompt = `אתה שף ביתי. אלה המוצרים שיש לי בבית (מזווה, מקרר, מקפיא):
-${fresh.slice(0, 80).map(fmt).join(", ")}
+${pool.slice(0, 80).map(fmt).join(", ")}
 מוצרים שעומדים לפוג בקרוב: ${soon.length ? soon.map(it => `${it.name} (עוד ${daysLeft(it.expiry)} ימים)`).join(", ") : "אין"}.
 העדפות: ${ckPref.trim() || "אין"}.
-הצע 3 מתכונים פשוטים בעברית לארוחה אחת. תן עדיפות למוצרים שעומדים לפוג, והסתמך בעיקר על מה שיש. אל תשתמש במוצרים שלא ברשימה אלא בתור "חסר".
+${ckOnly ? "הצע ארוחות שמבוססות על המוצרים שעומדים לפוג בלבד (ועל מצרכי יסוד אם יש). " : ""}הצע 3 מתכונים פשוטים בעברית לארוחה אחת. תן עדיפות למוצרים שעומדים לפוג, והסתמך בעיקר על מה שיש. אל תשתמש במוצרים שלא ברשימה אלא בתור "חסר".
 החזר JSON בלבד: {"recipes":[{"title":string,"time_min":number,"uses_expiring":[string],"from_pantry":[string],"missing":[string],"steps":[string]}]}
 כללים: שמות מוצרים כפי שהם ברשימה. missing רק דברים קטנים וזולים (עד 3). עד 6 צעדים קצרים לכל מתכון.`;
 ckBusy = true; renderCook();
@@ -1990,7 +2033,7 @@ const url = URL.createObjectURL(file), a = document.createElement("a");
 a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
 toast("הקובץ נשמר בהורדות");
 }
-function openBackup(){ $("#bk-overlay").hidden = false; }
+function openBackup(){ lazyStart && lazyStart("backups"); renderBackups(); $("#bk-overlay").hidden = false; }
 $("#bk-btn").onclick = openBackup;
 $("#bk-close").onclick = () => { $("#bk-overlay").hidden = true; };
 $("#bk-overlay").addEventListener("click", e => { if (e.target.id === "bk-overlay") $("#bk-overlay").hidden = true; });
@@ -2061,7 +2104,7 @@ if (sn && Array.isArray(sn.items) && sn.items.length && Date.now() - sn.t < 21 *
 } catch {}
 getRedirectResult(auth).catch(() => {});
 onAuthStateChanged(auth, user => {
-unsubs.forEach(u => u()); unsubs = []; items = []; extras = []; receipts = []; rcptErr = false; recipes = []; rcpErr = false; plans = []; planErr = false; metas = []; homes = []; homeErr = false; moves = []; trash = []; lazyStart = null;
+unsubs.forEach(u => u()); unsubs = []; items = []; extras = []; receipts = []; rcptErr = false; recipes = []; rcpErr = false; plans = []; planErr = false; metas = []; homes = []; homeErr = false; moves = []; trash = []; backups = []; lazyStart = null;
 if (!user){ try { localStorage.removeItem("snap"); } catch {} showGate("ניהול המלאי של הבית, משותף לכל בני הבית.", { login: true }); return; }
 document.body.classList.toggle("ro", VIEWERS.map(v => v.toLowerCase()).includes(String(user.email || "").toLowerCase()));
 const a = $("#avatar"); if (user.photoURL){ a.src = user.photoURL; a.hidden = false; } else a.hidden = true;
@@ -2073,6 +2116,7 @@ const onErr = e => { if (e && e.code === "permission-denied") denied(); else { m
 const ready = k => { seen[k] = true; if (seen.items && seen.shop){ const first = mode !== "db"; mode = "db"; if (first){ setTimeout(handleShared, 300); setTimeout(() => Object.keys(lazyDefs).forEach(lazyStart), 1200); } } };
 unsubs.push(onSnapshot(collection(fs, "items"), snap => { items = snap.docs.map(d => ({ id: d.id, ...d.data() })); ready("items"); renderSoon(); saveSnapSoon(); }, onErr));
 const lazyDefs = {
+backups: () => unsubs.push(onSnapshot(query(collection(fs, "backups"), orderBy("ts", "desc"), limit(6)), snap => { backups = snap.docs.map(d => ({ id: d.id, ...d.data() })); maybeBackup(); if (!$("#bk-overlay").hidden) renderBackups(); }, () => {})),
 trash: () => unsubs.push(onSnapshot(query(collection(fs, "trash"), orderBy("deletedAt", "desc"), limit(200)), snap => { trash = snap.docs.map(d => ({ id: d.id, ...d.data() })); const old = Date.now() - 30 * 864e5; trash.filter(t => (t.deletedAt || 0) < old).forEach(t => deleteDoc(doc(fs, "trash", t.id)).catch(() => {})); if (!$("#tr-overlay").hidden) renderTrash(); }, () => {})),
 plan: () => unsubs.push(onSnapshot(collection(fs, "plan"), snap => { plans = snap.docs.map(d => ({ id: d.id, ...d.data() })); planErr = false; if ($("#pl-overlay") && !$("#pl-overlay").hidden) renderPlan(); }, e => { planErr = true; })),
 recipes: () => unsubs.push(onSnapshot(collection(fs, "recipes"), snap => { recipes = snap.docs.map(d => ({ id: d.id, ...d.data() })); rcpErr = false; renderSoon(); }, e => { rcpErr = true; if (ui.tab === "rcp") renderSoon(); })),
@@ -3232,8 +3276,9 @@ $("#tr-close").onclick = () => { $("#tr-overlay").hidden = true; };
 $("#tr-overlay").addEventListener("click", e => { if (e.target.id === "tr-overlay") $("#tr-overlay").hidden = true; });
 
 /* ---------- what's new ---------- */
-const APP_VER = 42;
+const APP_VER = 43;
 const WHATS_NEW = [
+{ v: 43, title: "חוויה מקצועית יותר", items: ["👆 החלקה על מוצר: ימינה = נגמר, שמאלה = זרקתי", "⠿ גרירה לשינוי סדר פריטים ברשימת הקניות", "🔆 מצב קריאה גדולה בסופר", "🍳 כפתור \"מה לבשל מהדברים שפגים\"", "📊 סיכום שבועי בימי שישי ושבת", "🕑 \"מה קרה לאחרונה\" בהגדרות", "💾 גיבוי אוטומטי שבועי עם שחזור", "💰 מחיר ליחידה והחנות הזולה במצב בסופר"] },
 { v: 42, title: "הגדרות, סל מחזור וייבוא", items: ["⚙️ מסך הגדרות אחד: תצוגה, מיון ברירת מחדל, התראת תוקף, תקציבים וגיבוי", "🗑 סל מחזור: מה שנמחק נשמר 30 יום ואפשר להחזיר אותו", "📥 ייבוא מוצרים מקובץ CSV (בתוך גיבוי וייצוא)", "✍️ השלמה אוטומטית משמות קודמים בהוספת מוצר ופריט לרשימה"] },
 { v: 41, title: "אצוות במלאי", items: ["מוצרים עם אותו שם מתאחדים לשורה אחת, עם פירוט אצוות לפי תוקף", "ירקות ופירות לא דורשים תוקף", "התראה כשהכמות יורדת מתחת למינימום"] },
 { v: 39, title: "מהירות ונוחות", items: ["ניווט בתחתית המסך", "ביטול פעולה אחרונה בלחיצה", "קריאת קבלה ברקע", "פתיחה מהירה יותר"] },
@@ -3249,9 +3294,15 @@ $("#wn-overlay").hidden = false;
 $("#wn-close").onclick = () => { $("#wn-overlay").hidden = true; try { localStorage.setItem("seenVer", String(APP_VER)); } catch {} };
 $("#wn-overlay").addEventListener("click", e => { if (e.target.id === "wn-overlay") $("#wn-close").click(); });
 var wnTimer = setInterval(() => {
-if (DEMO && !/[?&]wn/.test(location.search)){ clearInterval(wnTimer); return; }
+if (DEMO && !/[?&](wn|ob)/.test(location.search)){ clearInterval(wnTimer); return; }
 if ($("#app").hidden || !(DEMO || mode === "db")) return;
-clearInterval(wnTimer); setTimeout(() => showWhatsNew(false), 1500);
+clearInterval(wnTimer);
+setTimeout(() => {
+let done = false; try { done = !!localStorage.getItem("obDone"); } catch {}
+const force = /[?&]ob/.test(location.search);
+if (force || (!done && items.length < 3)){ showOb(); try { localStorage.setItem("seenVer", String(APP_VER)); } catch {} }
+else { if (!done){ try { localStorage.setItem("obDone", "1"); } catch {} } showWhatsNew(false); }
+}, 1500);
 }, 1500);
 
 /* ---------- CSV import ---------- */
@@ -3323,6 +3374,152 @@ await Promise.all(list.slice(i, i + 20).map(it => { noLog = true; let p; try { p
 }
 $("#imp-overlay").hidden = true; toast(`יובאו ${n} מוצרים`, 3500);
 };
+
+/* ---------- confirm sheet ---------- */
+function askOk(title, msg, okLabel){
+return new Promise(res => {
+const ov = el("div",{class:"overlay",dir:"rtl",lang:"he",style:"z-index:80"}, el("div",{class:"sheet",role:"alertdialog","aria-label":title}, el("h2",{text:title}), el("p",{text:msg}),
+el("div",{class:"sheet-actions"}, el("button",{class:"btn danger",type:"button",text:okLabel || "אישור",onclick:() => { ov.remove(); res(true); }}), el("button",{class:"btn ghost",type:"button",text:"ביטול",onclick:() => { ov.remove(); res(false); }}))));
+ov.addEventListener("click", e => { if (e.target === ov){ ov.remove(); res(false); } });
+document.body.append(ov);
+});
+}
+
+/* ---------- onboarding ---------- */
+const OB = [["🥫", "ברוכים הבאים למזווה שלי", "מלאי הבית, רשימת קניות ותאריכי תוקף, הכול במקום אחד ומשותף לכל בני הבית."], ["📷", "איך מוסיפים מוצרים", "צלמו קבלה והאפליקציה תקרא אותה לבד, סרקו ברקוד, או הקלידו שם (תופיע השלמה אוטומטית)."], ["👆", "איך משתמשים", "לחצו + ו־− כשמשתמשים במשהו. החליקו על מוצר ימינה כשנגמר, ושמאלה כשזרקתם. מה שחסר מגיע לרשימת הקניות לבד."]];
+var obI = 0;
+function renderOb(){
+const [ic, t, d] = OB[obI];
+$("#ob-body").replaceChildren(el("div",{style:"font-size:3rem;text-align:center",text:ic}), el("h2",{style:"text-align:center;margin:0",text:t}), el("p",{style:"text-align:center;margin:0",text:d}),
+el("div",{style:"display:flex;gap:6px;justify-content:center"}, OB.map((_, i) => el("span",{style:`width:9px;height:9px;border-radius:50%;background:${i === obI ? "var(--accent)" : "var(--line)"}`}))));
+$("#ob-next").textContent = obI === OB.length - 1 ? "מתחילים" : "הבא";
+}
+function showOb(){ obI = 0; renderOb(); $("#ob-overlay").hidden = false; }
+function endOb(){ $("#ob-overlay").hidden = true; try { localStorage.setItem("obDone", "1"); } catch {} }
+$("#ob-next").onclick = () => { if (obI < OB.length - 1){ obI++; renderOb(); } else endOb(); };
+$("#ob-skip").onclick = endOb;
+$("#set-ob").onclick = () => { closeSettings(); showOb(); };
+
+/* ---------- activity log ---------- */
+function ago(ts){ const sec = (Date.now() - ts) / 1000; if (sec < 60) return "עכשיו"; if (sec < 3600) return `לפני ${Math.round(sec / 60)} דק׳`; if (sec < 86400) return `לפני ${Math.round(sec / 3600)} שע׳`; const d = Math.round(sec / 86400); return d === 1 ? "אתמול" : `לפני ${d} ימים`; }
+function renderAct(){
+const box = $("#act-list"), list = moves.slice().sort((a, b) => b.ts - a.ts).slice(0, 60);
+if (!list.length){ box.replaceChildren(el("div",{class:"hint",text:"עוד אין פעולות ביומן."})); return; }
+box.replaceChildren(...list.map(m => el("div",{class:"set-row"}, m.by ? chipAv(m.by) : null,
+el("div",{class:"grow",style:"min-width:0;flex:1"}, el("div",{style:"font-weight:700",text:`${m.name || "מוצר"} · ${MV_LABEL[m.type] || m.type} ${m.type === "buy" ? "+" : "−"}${fmtQty(m.qty)} ${m.unit || ""}`.trim()}),
+el("div",{class:"hint",text:`${ptName(String(m.by || "").toLowerCase())} · ${ago(m.ts)}`})))));
+}
+$("#set-act").onclick = () => { closeSettings(); lazyStart && lazyStart("moves"); renderAct(); $("#act-overlay").hidden = false; };
+$("#act-close").onclick = () => { $("#act-overlay").hidden = true; };
+$("#act-overlay").addEventListener("click", e => { if (e.target.id === "act-overlay") $("#act-overlay").hidden = true; });
+
+/* ---------- weekly backups ---------- */
+function wkKey(){ const d = new Date(), t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7)); const y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1)); return t.getUTCFullYear() + "-W" + String(Math.ceil(((t - y0) / 864e5 + 1) / 7)).padStart(2, "0"); }
+async function makeBackup(force){
+if (DEMO || !auth.currentUser || !items.length) return false;
+const week = wkKey(), body = { ts: Date.now(), week, by: meEmail(), items: items.map(x => ({ ...x })), shop: extras.map(x => ({ ...x })) };
+if (JSON.stringify(body).length > 900000){ if (force) toast("הנתונים גדולים מדי לגיבוי אוטומטי"); return false; }
+await setDoc(doc(fs, "backups", "bk_" + week), body);
+backups.filter(b => b.id !== "bk_" + week).sort((a, b) => b.ts - a.ts).slice(3).forEach(b => deleteDoc(doc(fs, "backups", b.id)).catch(() => {}));
+return true;
+}
+function maybeBackup(){ if (DEMO || mode !== "db" || backupBusy || !items.length) return; if (backups.some(b => b.id === "bk_" + wkKey())) return; backupBusy = true; makeBackup().catch(() => {}).finally(() => { backupBusy = false; }); }
+function renderBackups(){
+const box = $("#bk-auto"); if (!box) return;
+if (DEMO){ box.replaceChildren(el("div",{class:"hint",text:"גיבוי אוטומטי פועל באפליקציה האמיתית."})); return; }
+const list = backups.slice().sort((a, b) => b.ts - a.ts);
+if (!list.length){ box.replaceChildren(el("div",{class:"hint",text:"עוד אין גיבוי אוטומטי. הוא נוצר פעם בשבוע."})); return; }
+box.replaceChildren(...list.map(b => el("div",{class:"set-row"}, el("div",{}, el("div",{style:"font-weight:700",text:new Date(b.ts).toLocaleDateString("he-IL")}), el("div",{class:"hint",text:`${(b.items || []).length} מוצרים · ${(b.shop || []).length} פריטים ברשימה`})),
+el("button",{class:"btn",type:"button",text:"שחזור",onclick:async () => {
+if (!(await askOk("לשחזר את הגיבוי?", "המוצרים והרשימה יחזרו למצב שבגיבוי. מוצרים שנוספו מאז לא יימחקו.", "שחזור"))) return;
+let n = 0; for (const x of (b.items || [])){ if (x && x.id){ await putDocRaw("items", x.id, strip(x)).then(() => n++).catch(() => {}); } }
+for (const x of (b.shop || [])){ if (x && x.id) await putDocRaw("shop", x.id, strip(x)).catch(() => {}); }
+toast(`שוחזרו ${n} מוצרים`, 3500);
+}}))));
+}
+$("#bk-now").onclick = async () => { if (DEMO){ toast("גיבוי אוטומטי פועל באפליקציה האמיתית"); return; } try { toast((await makeBackup(true)) ? "הגיבוי נשמר" : "אין מה לגבות"); } catch { toast("הגיבוי נכשל. ייתכן שצריך לעדכן את חוקי האבטחה"); } };
+
+/* ---------- expiring banner + weekly summary ---------- */
+function renderExpBanner(){
+const box = document.getElementById("exp-banner"); if (!box) return;
+const { soon } = cookInputs(), urgent = soon.filter(it => (daysLeft(it.expiry) ?? 9) <= 3 && !isProduce(it));
+if (ui.tab !== "stock" || !urgent.length){ box.hidden = true; return; }
+box.hidden = false;
+box.replaceChildren(el("div",{class:"notice"}, el("div",{text:`⏰ ${urgent.length} מוצרים פגים בקרוב: ${urgent.slice(0, 4).map(it => it.name).join(", ")}${urgent.length > 4 ? "…" : ""}`}),
+el("button",{class:"btn primary",type:"button",text:"🍳 מה לבשל מהדברים האלה?",onclick:() => { openCook({ only: true }); askCook(); }})));
+}
+function wkSummary(){
+const box = document.getElementById("wk-card"); if (!box) return;
+const dow = new Date().getDay(), wk = wkKey(); let done = ""; try { done = localStorage.getItem("wkDone") || ""; } catch {}
+if ((dow !== 5 && dow !== 6 && !(DEMO && /[?&]wk/.test(location.search))) || done === wk || !items.length || ui.tab !== "stock" || (!DEMO && mode !== "db")){ box.hidden = true; return; }
+const since = Date.now() - 7 * 864e5, d0 = new Date(since), from = ymdOf(d0);
+const wasted = moves.filter(m => m.type === "waste" && m.ts >= since).length;
+const spent = receipts.filter(r => (r.category === "מזון וסופר" || r.source === "stock") && (r.date || "") >= from).reduce((a, r) => a + (Number(r.total) || 0), 0);
+const me = meEmail().toLowerCase(), pe = partnerEmail(), w0 = ptWeek(todayStr()), same = e => ptWeek(e.day) === w0;
+const mine = sumPts(me, same), theirs = pe ? sumPts(pe, same) : 0, buy = fcList().slice(0, 4).map(x => x.it.name);
+const lines = [`💰 הוצאתם על אוכל השבוע ${money(Math.round(spent))}`, `🗑 נזרקו ${wasted} פריטים`, pe ? `🏆 נקודות השבוע: אני ${mine}, ${ptName(pe)} ${theirs}` : `🏆 צברתי ${mine} נקודות`, buy.length ? `🛒 כדאי לקנות בשבוע הבא: ${buy.join(", ")}` : ""].filter(Boolean);
+box.hidden = false;
+box.replaceChildren(el("div",{class:"notice"}, el("b",{text:"📊 סיכום השבוע"}), ...lines.map(t => el("div",{text:t})), el("button",{class:"btn ghost",type:"button",text:"הבנתי",onclick:() => { try { localStorage.setItem("wkDone", wk); } catch {} box.hidden = true; }})));
+}
+
+/* ---------- store: big mode + unit price ---------- */
+function upHint(e){
+try {
+const it = e.it; if (!it || !(it.prices || []).length) return null;
+const u = it.unit || "", per = u === "גרם" || u === "מ״ל" ? 100 : 1; let v = lastUnit(it) * per; if (!(v > 0)) return null;
+let t = `${money(v)} ל${per === 100 ? "100 " : ""}${u || "יח׳"}`;
+const sa = storeAvg(it); if (sa.length > 1) t += ` · הכי זול: ${sa[0][0]} ${money(sa[0][1] * per)}`;
+return el("span",{class:"hint",style:"display:block",text:t});
+} catch { return null; }
+}
+function paintBig(){ let on = false; try { on = localStorage.getItem("stBig") === "1"; } catch {} $("#st-overlay").classList.toggle("big", on); $("#st-big").setAttribute("aria-pressed", String(on)); }
+$("#st-big").onclick = () => { let on = false; try { on = localStorage.getItem("stBig") === "1"; localStorage.setItem("stBig", on ? "0" : "1"); } catch {} paintBig(); };
+paintBig();
+
+/* ---------- swipe on stock rows ---------- */
+(function(){
+const host = $("#stock-list"); let sw = null;
+host.addEventListener("pointerdown", e => {
+if (e.pointerType !== "touch" || e.target.closest(".stepper")) return;
+const row = e.target.closest(".row[data-id]"); if (!row) return;
+sw = { row, x: e.clientX, y: e.clientY, dx: 0, on: false, id: e.pointerId };
+});
+host.addEventListener("pointermove", e => {
+if (!sw || e.pointerId !== sw.id) return;
+const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+if (!sw.on){ if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.5){ sw.on = true; sw.row.classList.add("sw-active"); try { sw.row.setPointerCapture(e.pointerId); } catch {} } else return; }
+sw.dx = dx; sw.row.style.transform = `translateX(${Math.max(-140, Math.min(140, dx))}px)`;
+sw.row.dataset.sw = dx > 0 ? "out" : "waste"; sw.row.dataset.swl = dx > 0 ? "✓ נגמר" : "🗑 זרקתי";
+});
+const end = e => {
+if (!sw) return; const s = sw; sw = null;
+s.row.classList.remove("sw-active"); s.row.style.transform = ""; delete s.row.dataset.sw; delete s.row.dataset.swl;
+if (!s.on) return;
+const stop = ev => { ev.stopPropagation(); ev.preventDefault(); }; host.addEventListener("click", stop, { capture: true, once: true }); setTimeout(() => host.removeEventListener("click", stop, true), 400);
+if (Math.abs(s.dx) < 90) return;
+const it = items.find(x => x.id === s.row.dataset.id); if (!it) return;
+if (s.dx > 0){ if (qtyOf(it) > 0){ setQty(it, 0); toast(`${it.name} סומן כנגמר`, 2500); } else toast("כבר נגמר"); }
+else if (qtyOf(it) > 0) wasteDialog(it); else openSheet(it);
+};
+host.addEventListener("pointerup", end); host.addEventListener("pointercancel", end);
+})();
+
+/* ---------- drag to reorder the manual shopping list ---------- */
+(function(){
+const host = $("#extra-list"); let drag = null;
+host.addEventListener("pointerdown", e => { const h = e.target.closest(".drag-h"); if (!h) return; drag = h.closest(".shop-row"); e.preventDefault(); drag.classList.add("dragging"); try { h.setPointerCapture(e.pointerId); } catch {} });
+host.addEventListener("pointermove", e => {
+if (!drag) return;
+let before = null;
+for (const r of [...host.querySelectorAll(".shop-row[data-id]")].filter(r => r !== drag)){ const b = r.getBoundingClientRect(); if (e.clientY < b.top + b.height / 2){ before = r; break; } }
+host.insertBefore(drag, before);
+});
+const end = () => {
+if (!drag) return; const row = drag; drag = null; row.classList.remove("dragging");
+[...host.querySelectorAll(".shop-row[data-id]")].forEach((r, i) => { const x = extras.find(y => y.id === r.dataset.id); if (x && x.order !== (i + 1) * 10) save("shop", x.id, { ...strip(x), order: (i + 1) * 10 }).catch(() => {}); });
+};
+host.addEventListener("pointerup", end); host.addEventListener("pointercancel", end);
+})();
 })();
 </script>
 </body>
