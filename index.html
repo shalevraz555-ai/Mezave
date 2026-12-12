@@ -145,7 +145,31 @@ select.sort{border:1px solid var(--line);background:var(--surface);border-radius
 .name{border:0;background:none;padding:0;text-align:start;font-weight:700;font-size:1.05rem;min-width:0}
 .name:hover{text-decoration:underline}
 .meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center;color:var(--muted);font-size:.86rem;margin-top:2px}
-.pill{border-radius:999px;padding:1px 9px;font-weight:600;font-size:.8rem;white-space:nowrap}
+.pill{border-radius:999px;padding:1px 9px;font-weight:600;font-size:.8rem;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.row>div{min-width:0}
+.row .acts{display:none;gap:6px;margin-top:4px;flex-wrap:wrap}
+.row.open .acts{display:flex}
+.more-b{border:0;background:var(--surface-2);color:var(--muted);border-radius:999px;padding:0 9px;font-size:1rem;line-height:1.5;font-weight:800}
+.gh{display:flex;align-items:center;gap:6px;width:100%;border:0;background:none;padding:6px 2px;text-align:start;margin:0 0 4px;font-size:.85rem;font-weight:700;color:var(--muted)}
+.gh .n{background:var(--surface-2);border-radius:999px;padding:0 8px;font-size:.78rem}
+.gh .ar{margin-inline-start:auto}
+.shelf-tools{display:flex;gap:8px;justify-content:flex-end}
+.shelf-tools .btn{padding:3px 12px;font-size:.85rem}
+.row{padding-block:7px}
+.sdot{display:none}
+.compact .sdot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-inline-end:7px;background:var(--line);flex:none}
+.compact .sdot.exp{background:var(--exp-pill)}.compact .sdot.bad{background:var(--bad)}.compact .sdot.soon{background:var(--soon-pill)}.compact .sdot.warn{background:var(--warn)}
+.compact .row{grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:3px 12px}
+.compact .row>.dot{display:none}
+.compact .row>div:nth-child(2){display:flex;flex-wrap:wrap;align-items:center}
+.compact .row .name{font-size:1rem;display:inline-flex;align-items:center;max-width:100%;padding:6px 0;flex:1 1 100%}
+.compact .row .meta,.compact .row .acts{display:none;flex:1 1 100%}
+.compact .row.open .meta{display:flex}.compact .row.open .acts{display:flex;margin-bottom:6px}
+.compact .row .stepper{transform:scale(.82);transform-origin:left center;margin-inline-start:-12px}
+.compact .row.exp,.compact .row.bad,.compact .row.soon,.compact .row.warn{box-shadow:none;background:transparent}
+.compact .row.open{background:var(--surface-2)}
+.compact .more-b{display:none}
+.dot{width:38px;height:38px;border-radius:12px;font-size:1rem}
 .pill.bad{background:var(--bad-bg);color:var(--bad)} .pill.warn{background:var(--warn-bg);color:var(--warn)}
 .pill.soon{background:var(--soon-pill);color:#fff}.pill.exp{background:var(--exp-pill);color:#fff}
 .pill.ok{background:var(--surface-2);color:var(--muted)} .pill.sample{border:1px dashed var(--muted);color:var(--muted)}
@@ -265,6 +289,7 @@ body.ro .row .btn.ghost{display:none!important}
 <option value="expiry">לפי תאריך תפוגה</option>
 <option value="name">לפי קטגוריה</option>
 </select>
+<button class="btn" id="view-btn" type="button" aria-pressed="false">☰ קומפקטי</button>
 </div>
 <div class="chips" id="loc-chips"></div>
 <div id="stock-list" class="shelf"></div>
@@ -853,6 +878,8 @@ return;
 }
 if (!list.length){ host.replaceChildren(el("div",{class:"list"},el("div",{class:"empty"}, el("p",{text:"אין מוצרים שמתאימים לסינון."}), el("button",{class:"btn",type:"button",text:"ניקוי סינון",onclick:()=>{ ui.loc = "הכל"; ui.focus = null; ui.q = ""; $("#q").value = ""; render(); }})))); return; }
 // group by category when sorted by name, otherwise one list
+const getCol = () => { try { return new Set(JSON.parse(localStorage.getItem("catCol") || "[]")); } catch { return new Set(); } };
+const setCol = c => { try { localStorage.setItem("catCol", JSON.stringify([...c])); } catch {} };
 const buildRow = it => {
 const s = status(it), qn = qtyOf(it);
 const pills = [];
@@ -865,15 +892,17 @@ else if (!it.expiry && !it.noexp && !isProduce(it) && !it.sample && qn > 0) pill
 if (s.out) pills.push(el("span",{class:"pill bad",text:"נגמר"}));
 else if (s.low) pills.push(el("span",{class:"pill warn",text:"מלאי נמוך"}));
 if (it.sample) pills.push(el("span",{class:"pill sample",text:"דוגמה"}));
-try { const f = forecast(it); if (f && f.days <= 21 && !s.out) pills.push(el("span",{class:"pill "+(f.days <= 3 ? "warn" : "ok"),text:"🔮 " + fcText(f)})); } catch {}
+try { const f = forecast(it); if (f && f.days <= 21 && !s.out) pills.push(el("span",{class:"pill "+(f.days <= 3 ? "warn" : "ok"),text:"🔮 " + (Math.round(f.days) <= 1 ? "ייגמר תוך יום" : `ייגמר בעוד ~${Math.round(f.days)} ימים`)})); } catch {}
 const step = minOf(it) >= 1 || Number.isInteger(qn) ? 1 : 0.5;
 return el("div",{class:"row "+(s.expired?"exp":s.out?"bad":s.soon?"soon":s.low?"warn":"")},
 el("div",{class:"dot","aria-hidden":"true",style:`--h:${CAT_HUE[it.category] ?? 220}`,text:(it.name||"?").trim().charAt(0)}),
 el("div",{style:"min-width:0"},
-el("button",{class:"name",type:"button",onclick:()=>openSheet(it),text:it.name||"ללא שם"}),
-el("div",{class:"meta"}, it.by ? chipAv(it.by) : null, el("span",{text:[it.location,it.category].filter(Boolean).join(" · ")}), pills),
-qn > 0 ? el("button",{class:"btn ghost",type:"button",style:"padding:2px 10px;font-size:.85rem;margin-top:4px","aria-label":"נגמר: "+(it.name||""),onclick:()=>{ const prev = qtyOf(it); setQty(it,0); toast(`${it.name||"המוצר"} נגמר ונוסף לרשימת הקניות`, 6000, { label: "ביטול", fn: () => setQty(it, prev) }); },text:"נגמר"}) : null,
-qn > 0 ? el("button",{class:"btn ghost",type:"button",style:"padding:2px 10px;font-size:.85rem;margin-top:4px;margin-inline-start:6px","aria-label":"זרקתי: "+(it.name||""),onclick:()=>wasteDialog(it),text:"🗑 זרקתי"}) : null),
+el("button",{class:"name",type:"button",onclick:e=>{ if ($("#stock-list").classList.contains("compact")) e.target.closest(".row").classList.toggle("open"); else openSheet(it); }}, el("span",{class:"sdot "+(s.expired?"exp":s.out?"bad":s.soon?"soon":s.low?"warn":"")}), it.name||"ללא שם"),
+el("div",{class:"meta"}, it.by ? chipAv(it.by) : null, el("span",{text:[it.location,it.category].filter(Boolean).join(" · ")}), pills, qn > 0 ? el("button",{class:"more-b",type:"button","aria-label":"עוד פעולות: "+(it.name||""),onclick:e=>{ const r = e.target.closest(".row"); r.classList.toggle("open"); }, text:"⋯"}) : null),
+el("div",{class:"acts"},
+el("button",{class:"btn ghost",type:"button",style:"padding:2px 10px;font-size:.85rem",onclick:()=>openSheet(it),text:"✏️ עריכה"}),
+qn > 0 ? el("button",{class:"btn ghost",type:"button",style:"padding:2px 10px;font-size:.85rem","aria-label":"נגמר: "+(it.name||""),onclick:()=>{ const prev = qtyOf(it); setQty(it,0); toast(`${it.name||"המוצר"} נגמר ונוסף לרשימת הקניות`, 6000, { label: "ביטול", fn: () => setQty(it, prev) }); },text:"נגמר"}) : null,
+qn > 0 ? el("button",{class:"btn ghost",type:"button",style:"padding:2px 10px;font-size:.85rem","aria-label":"זרקתי: "+(it.name||""),onclick:()=>wasteDialog(it),text:"🗑 זרקתי"}) : null)),
 el("div",{class:"stepper"},
 el("button",{type:"button","aria-label":"הוספה "+(it.name||""),onclick:()=>setQty(it,qn+step),text:"+"}),
 el("output",{}, fmtQty(qn), el("small",{text:it.unit||""})),
@@ -903,7 +932,7 @@ const step = gi.min >= 1 || Number.isInteger(tot) ? 1 : 0.5, open = expanded.has
 const head = el("div",{class:"row "+worst},
 el("div",{class:"dot","aria-hidden":"true",style:`--h:${CAT_HUE[first.category] ?? 220}`,text:(nm || "?").trim().charAt(0)}),
 el("div",{style:"min-width:0"},
-el("button",{class:"name",type:"button",onclick:()=>openSheet(first),text:nm || "ללא שם"}),
+el("button",{class:"name",type:"button",onclick:()=>openSheet(first)}, el("span",{class:"sdot "+worst}), nm || "ללא שם"),
 el("div",{class:"meta"}, el("span",{text:[first.location, first.category].filter(Boolean).join(" · ")}), pills),
 el("button",{class:"btn ghost",type:"button","aria-expanded":String(open),style:"padding:2px 10px;font-size:.85rem;margin-top:4px",onclick:()=>{ if (expanded.has(k)) expanded.delete(k); else expanded.add(k); render(); },text:open ? "הסתרת האצוות ▴" : "הצגת האצוות ▾"})),
 el("div",{class:"stepper"},
@@ -917,8 +946,17 @@ const nodesFor = arr => { const out = []; for (const it of arr){ const k = gKey(
 if (ui.sort === "name"){
 const groups = new Map();
 for (const it of list){ const k = it.category || "אחר"; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
-host.replaceChildren(...[...groups].sort((a,b)=>a[0].localeCompare(b[0],"he")).map(([k,arr]) =>
-el("div",{class:"group"}, el("h3",{text:k}), el("div",{class:"list"}, nodesFor(arr)))));
+const colSet = getCol(), searching = !!(ui.q || "").trim();
+const sorted = [...groups].sort((a,b)=>a[0].localeCompare(b[0],"he"));
+const tools = el("div",{class:"shelf-tools"},
+el("button",{class:"btn ghost",type:"button",text:"כיווץ הכול",onclick:()=>{ setCol(new Set(sorted.map(x => x[0]))); render(); }}),
+el("button",{class:"btn ghost",type:"button",text:"הרחבת הכול",onclick:()=>{ setCol(new Set()); render(); }}));
+host.replaceChildren(tools, ...sorted.map(([k,arr]) => {
+const shut = colSet.has(k) && !searching;
+return el("div",{class:"group"},
+el("button",{class:"gh",type:"button","aria-expanded":String(!shut),onclick:()=>{ const c = getCol(); if (c.has(k)) c.delete(k); else c.add(k); setCol(c); render(); }}, el("span",{text:k}), el("span",{class:"n",text:String(arr.length)}), el("span",{class:"ar",text:shut ? "▾" : "▴"})),
+shut ? null : el("div",{class:"list"}, nodesFor(arr)));
+}));
 } else host.replaceChildren(el("div",{class:"list"}, nodesFor(list)));
 }
 function buyAmount(it){ const g=groupInfo(it), q=g.qty, mn=g.min; return Math.max(1, Math.ceil(mn*2 - q)); }
@@ -1334,7 +1372,7 @@ console.error(err);
 let msg = String((err && (err.message || err.code)) || err || "").slice(0, 200);
 let ac = "אתחול App Check: " + (acErr ? "נכשל (" + acErr.slice(0,120) + ")" : appCheck ? "הצליח" : "לא בוצע");
 if (appCheck){ try { const t = await acMod.getToken(appCheck, false); ac += " · טוקן: " + (t && t.token ? "התקבל" : "ריק"); } catch(e2){ ac += " · טוקן נכשל: " + String((e2 && (e2.code || e2.message)) || e2).slice(0,160); } }
-msg += " | " + ac + " | גרסה 43";
+msg += " | " + ac + " | גרסה 44";
 st.replaceChildren(el("div",{class:"scan-result err"}, el("strong",{text:errText(err)}), msg ? el("small",{text:msg}) : null));
 $("#rc-start").hidden = false; rcDone("🧾 קריאת הקבלה נכשלה · לחצו לפתיחה");
 } finally { rcBusy = false; }
@@ -3276,8 +3314,9 @@ $("#tr-close").onclick = () => { $("#tr-overlay").hidden = true; };
 $("#tr-overlay").addEventListener("click", e => { if (e.target.id === "tr-overlay") $("#tr-overlay").hidden = true; });
 
 /* ---------- what's new ---------- */
-const APP_VER = 43;
+const APP_VER = 44;
 const WHATS_NEW = [
+{ v: 44, title: "רשימה קצרה ונוחה יותר", items: ["☰ תצוגה קומפקטית: שורה אחת למוצר, נקודה צבעונית לסטטוס, ולחיצה על השורה פותחת פרטים", "📂 קטגוריות ניתנות לכיווץ (מיון \"לפי קטגוריה\")", "⋯ כפתורי נגמר/זרקתי מוסתרים מאחורי ⋯ והשורות נמוכות יותר", "🔮 תווית החיזוי קוצרה ולא נחתכת"] },
 { v: 43, title: "חוויה מקצועית יותר", items: ["👆 החלקה על מוצר: ימינה = נגמר, שמאלה = זרקתי", "⠿ גרירה לשינוי סדר פריטים ברשימת הקניות", "🔆 מצב קריאה גדולה בסופר", "🍳 כפתור \"מה לבשל מהדברים שפגים\"", "📊 סיכום שבועי בימי שישי ושבת", "🕑 \"מה קרה לאחרונה\" בהגדרות", "💾 גיבוי אוטומטי שבועי עם שחזור", "💰 מחיר ליחידה והחנות הזולה במצב בסופר"] },
 { v: 42, title: "הגדרות, סל מחזור וייבוא", items: ["⚙️ מסך הגדרות אחד: תצוגה, מיון ברירת מחדל, התראת תוקף, תקציבים וגיבוי", "🗑 סל מחזור: מה שנמחק נשמר 30 יום ואפשר להחזיר אותו", "📥 ייבוא מוצרים מקובץ CSV (בתוך גיבוי וייצוא)", "✍️ השלמה אוטומטית משמות קודמים בהוספת מוצר ופריט לרשימה"] },
 { v: 41, title: "אצוות במלאי", items: ["מוצרים עם אותו שם מתאחדים לשורה אחת, עם פירוט אצוות לפי תוקף", "ירקות ופירות לא דורשים תוקף", "התראה כשהכמות יורדת מתחת למינימום"] },
@@ -3520,6 +3559,11 @@ if (!drag) return; const row = drag; drag = null; row.classList.remove("dragging
 };
 host.addEventListener("pointerup", end); host.addEventListener("pointercancel", end);
 })();
+
+/* ---------- compact view ---------- */
+function paintView(){ let on = false; try { on = localStorage.getItem("viewMode") === "compact"; } catch {} $("#stock-list").classList.toggle("compact", on); const b = $("#view-btn"); b.setAttribute("aria-pressed", String(on)); b.textContent = on ? "☰ רגיל" : "☰ קומפקטי"; }
+$("#view-btn").onclick = () => { let on = false; try { on = localStorage.getItem("viewMode") === "compact"; localStorage.setItem("viewMode", on ? "regular" : "compact"); } catch {} paintView(); };
+paintView();
 })();
 </script>
 </body>
