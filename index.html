@@ -150,8 +150,16 @@ select.sort{border:1px solid var(--line);background:var(--surface);border-radius
 .row .acts{display:none;gap:6px;margin-top:4px;flex-wrap:wrap}
 .row.open .acts{display:flex}
 .more-b{border:0;background:var(--surface-2);color:var(--muted);border-radius:999px;padding:0 9px;font-size:1rem;line-height:1.5;font-weight:800}
-.gh{display:flex;align-items:center;gap:6px;width:100%;border:0;background:none;padding:6px 2px;text-align:start;margin:0 0 4px;font-size:.85rem;font-weight:700;color:var(--muted)}
-.gh .n{background:var(--surface-2);border-radius:999px;padding:0 8px;font-size:.78rem}
+.gh{display:flex;align-items:center;gap:8px;width:100%;border:1px solid var(--line);background:var(--surface);padding:12px 14px;border-radius:var(--r);text-align:start;margin:0 0 6px;font-size:1rem;font-weight:700;color:var(--ink)}
+.gh.on{background:var(--surface-2)}
+.gh .ge{font-size:1.4rem;line-height:1}
+.gh .gt{flex:0 1 auto}
+.gb{border-radius:999px;padding:0 8px;font-size:.78rem;font-weight:700}
+.gb.bad{background:color-mix(in srgb,#c62828 18%,var(--surface));color:#b71c1c}
+.gb.soon{background:color-mix(in srgb,#ef6c00 20%,var(--surface));color:#a64b00}
+.gb.warn{background:var(--surface-2);color:var(--muted)}
+.group{margin-bottom:6px}
+.gh .n{color:var(--muted);font-size:.8rem;font-weight:600}
 .gh .ar{margin-inline-start:auto}
 .shelf-tools{display:flex;gap:8px;justify-content:flex-end}
 .shelf-tools .btn{padding:3px 12px;font-size:.85rem}
@@ -434,6 +442,7 @@ body.ro .row .btn.ghost{display:none!important}
 <div class="set-row"><span>מחירי מוצרים</span><button class="btn ghost" id="sx-btn" type="button">פתיחה</button></div>
 <h3>נתונים</h3>
 <div class="set-row"><span>גיבוי, ייצוא וייבוא</span><button class="btn ghost" id="bk-btn" type="button" aria-label="גיבוי וייצוא">פתיחה</button></div>
+<div class="set-row"><span>קטגוריות</span><button class="btn ghost" id="set-cat" type="button">ניהול</button></div>
 <div class="set-row"><span>איחוד כפילויות</span><button class="btn ghost" id="set-mg" type="button">בדיקה</button></div>
 <div class="set-row"><span>מה קרה לאחרונה</span><button class="btn ghost" id="set-act" type="button">פתיחה</button></div>
 <div class="set-row"><span>סל מחזור</span><button class="btn ghost" id="set-trash" type="button">פתיחה</button></div>
@@ -449,6 +458,14 @@ body.ro .row .btn.ghost{display:none!important}
 <p class="hint">מוצרים שנראים כמו אותו דבר. האיחוד רק משנה להם שם זהה, ולכן הם יופיעו כאצוות של מוצר אחד. כמויות ותאריכי תוקף נשמרים.</p>
 <div id="mg-list" style="display:grid;gap:10px"></div>
 <div class="sheet-actions"><span></span><button class="btn ghost" type="button" id="mg-close">סגירה</button></div>
+</div>
+</div>
+<div class="overlay" id="cat-overlay" hidden dir="rtl" lang="he">
+<div class="sheet" role="dialog" aria-labelledby="cat-title" style="max-height:88vh;overflow:auto">
+<h2 id="cat-title">קטגוריות</h2>
+<div id="cat-list" style="display:grid;gap:6px"></div>
+<button class="btn primary" type="button" id="cat-add">➕ קטגוריה חדשה</button>
+<div class="sheet-actions"><span></span><button class="btn ghost" type="button" id="cat-close">סגירה</button></div>
 </div>
 </div>
 <div class="overlay" id="ob-overlay" hidden dir="rtl" lang="he">
@@ -693,7 +710,20 @@ try { fs = initializeFirestore(fbApp, { localCache: persistentLocalCache({ tabMa
 catch { fs = initializeFirestore(fbApp, {}); }
 (() => {
 const LOCS = ["מזווה","מקרר","מקפיא"];
-const CATS = ["יבשים","שימורים","מוצרי חלב","ביצים","ירקות ופירות","בשר ודגים","לחם ומאפים","תבלינים ורטבים","שמנים","חטיפים","משקאות","ניקיון","אחר"];
+const CATS = ["יבשים","שימורים","מוצרי חלב","ביצים","ירקות ופירות","בשר ודגים","לחם ומאפים","תבלינים ורטבים","שמנים","חטיפים","ממרחים","מוצרי יסוד","משקאות","ניקיון","אחר"];
+const BASE_CATS = CATS.slice();
+const CAT_EMOJI = {"יבשים":"🌾","שימורים":"🥫","מוצרי חלב":"🥛","ביצים":"🥚","ירקות ופירות":"🥬","בשר ודגים":"🍗","לחם ומאפים":"🍞","תבלינים ורטבים":"🧂","שמנים":"🫒","חטיפים":"🍫","ממרחים":"🥜","מוצרי יסוד":"🛒","משקאות":"🥤","ניקיון":"🧽","אחר":"📦"};
+var XCATS = [];
+function applyCats(extra){
+const ex = (Array.isArray(extra) ? extra : []).map(x => String(x || "").trim()).filter((x, i, a) => x && !BASE_CATS.includes(x) && a.indexOf(x) === i).slice(0, 30);
+XCATS = ex;
+const next = [...BASE_CATS.filter(c => c !== "אחר"), ...ex, "אחר"];
+if (next.join("|") === CATS.join("|")) return;
+CATS.splice(0, CATS.length, ...next);
+try { fillCats(); } catch {}
+}
+try { applyCats(JSON.parse(localStorage.getItem("xcats") || "[]")); } catch {}
+function fillCats(){ const sel = $("#f-cat"), cur = sel.value; fillSelect(sel, CATS); sel.append(el("option",{value:"__new",text:"➕ קטגוריה חדשה…"})); if (CATS.includes(cur)) sel.value = cur; }
 const CAT_HUE = {"יבשים":38,"שימורים":12,"מוצרי חלב":215,"ביצים":48,"ירקות ופירות":140,"בשר ודגים":0,"לחם ומאפים":28,"תבלינים ורטבים":20,"שמנים":275,"חטיפים":330,"משקאות":190,"ניקיון":175,"אחר":220};
 const UNITS = ["יח׳","אריזה","ק״ג","גרם","ליטר","מ״ל","בקבוק","קופסה"];
 let SOON = 3; // days (changeable in settings)
@@ -701,7 +731,7 @@ let mode = "loading", db = null;
 let items = [], extras = [], recipes = [], rcpErr = false, plans = [], planErr = false, metas = [], homes = [], homeErr = false, hMonth = "", hSeg = "buys", moves = [], rowCache = new Map(), trash = [], backups = [], backupBusy = false, ckOnly = false, namesSig = "", gqMemo = null, gqVer = 0, expanded = new Set(), undoStack = [], noLog = false, rcReady = false, lazyStart = null, rafId = 0;
 const pending = new Map(); // id -> qty awaiting write
 const timers = new Map();
-const ui = { tab: "stock", loc: "הכל", focus: null, q: "", sort: (() => { try { return localStorage.getItem("sortDef") || "az"; } catch { return "az"; } })(), editId: null };
+const ui = { tab: "stock", loc: "הכל", focus: null, q: "", sort: (() => { try { return localStorage.getItem("sortDef") || "name"; } catch { return "name"; } })(), editId: null };
 const $ = s => document.querySelector(s);
 function el(tag, props = {}, ...kids){
 const n = document.createElement(tag);
@@ -820,6 +850,7 @@ try { renderInner(); } finally { if (same && Math.abs(window.scrollY - y) > 2) w
 function renderInner(){
 document.body.dataset.tab = ui.tab;
 try { const st = metas.find(x => x.id === "settings"); SOON = Math.min(14, Math.max(1, Number(st && st.soon) || 3)); } catch {}
+try { const st = metas.find(x => x.id === "settings"); if (st && Array.isArray(st.cats)){ applyCats(st.cats); try { localStorage.setItem("xcats", JSON.stringify(st.cats)); } catch {} } } catch {}
 try { refreshNames(); } catch {}
 try { renderExpBanner(); } catch {}
 try { wkSummary(); } catch {}
@@ -880,6 +911,8 @@ let h = hayMemo.get(it); const raw = [it.name, it.category, it.location, it.bran
 if (!h || h.raw !== raw){ h = { raw, s: skelStr(raw), p: raw.toLowerCase() }; hayMemo.set(it, h); }
 return skelStr(q).split(" ").filter(Boolean).every(t => h.s.includes(t) || h.p.includes(t));
 }
+function getOpen(){ try { return new Set(JSON.parse(localStorage.getItem("catOpen") || "[]")); } catch { return new Set(); } }
+function setOpen(c){ try { localStorage.setItem("catOpen", JSON.stringify([...c])); } catch {} }
 function urgency(it){ const s=status(it); return s.expired?0 : s.soon?1 : s.out?2 : s.low?3 : 4; }
 function renderStock(){
 locChips();
@@ -910,8 +943,6 @@ return;
 }
 if (!list.length){ host.replaceChildren(el("div",{class:"list"},el("div",{class:"empty"}, el("p",{text:"אין מוצרים שמתאימים לסינון."}), el("button",{class:"btn",type:"button",text:"ניקוי סינון",onclick:()=>{ ui.loc = "הכל"; ui.focus = null; ui.q = ""; $("#q").value = ""; render(); }})))); return; }
 // group by category when sorted by name, otherwise one list
-const getCol = () => { try { return new Set(JSON.parse(localStorage.getItem("catCol") || "[]")); } catch { return new Set(); } };
-const setCol = c => { try { localStorage.setItem("catCol", JSON.stringify([...c])); } catch {} };
 const buildRow = it => {
 const s = status(it), qn = qtyOf(it);
 const pills = [];
@@ -978,15 +1009,20 @@ const nodesFor = arr => { const out = []; for (const it of arr){ const k = gKey(
 if (ui.sort === "name"){
 const groups = new Map();
 for (const it of list){ const k = it.category || "אחר"; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
-const colSet = getCol(), searching = !!(ui.q || "").trim();
-const sorted = [...groups].sort((a,b)=>a[0].localeCompare(b[0],"he"));
+const openSet = getOpen(), searching = !!(ui.q || "").trim();
+const sorted = [...groups].sort((a,b)=> (a[0] === "אחר") - (b[0] === "אחר") || a[0].localeCompare(b[0],"he"));
 const tools = el("div",{class:"shelf-tools"},
-el("button",{class:"btn ghost",type:"button",text:"כיווץ הכול",onclick:()=>{ setCol(new Set(sorted.map(x => x[0]))); render(); }}),
-el("button",{class:"btn ghost",type:"button",text:"הרחבת הכול",onclick:()=>{ setCol(new Set()); render(); }}));
+el("button",{class:"btn ghost",type:"button",text:"סגירת הכול",onclick:()=>{ setOpen(new Set()); render(); }}),
+el("button",{class:"btn ghost",type:"button",text:"פתיחת הכול",onclick:()=>{ setOpen(new Set(sorted.map(x => x[0]))); render(); }}));
 host.replaceChildren(tools, ...sorted.map(([k,arr]) => {
-const shut = colSet.has(k) && !searching;
+const shut = !openSet.has(k) && !searching;
+const kinds = new Set(arr.map(gKey)).size;
+let bad = 0, soonN = 0, low = 0;
+for (const it of arr){ const st = status(it); if (st.expired || st.out) bad++; else if (st.soon) soonN++; else if (st.low) low++; }
+const badges = [bad ? el("span",{class:"gb bad",text:`⚠ ${bad}`}) : null, soonN ? el("span",{class:"gb soon",text:`⏰ ${soonN}`}) : null, low ? el("span",{class:"gb warn",text:`↓ ${low}`}) : null].filter(Boolean);
 return el("div",{class:"group"},
-el("button",{class:"gh",type:"button","aria-expanded":String(!shut),onclick:()=>{ const c = getCol(); if (c.has(k)) c.delete(k); else c.add(k); setCol(c); render(); }}, el("span",{text:k}), el("span",{class:"n",text:String(arr.length)}), el("span",{class:"ar",text:shut ? "▾" : "▴"})),
+el("button",{class:"gh"+(shut ? "" : " on"),type:"button","aria-expanded":String(!shut),onclick:()=>{ const c = getOpen(); if (c.has(k)) c.delete(k); else c.add(k); setOpen(c); render(); }},
+el("span",{class:"ge","aria-hidden":"true",text:CAT_EMOJI[k] || "🏷"}), el("span",{class:"gt",text:k}), el("span",{class:"n",text:`${kinds} מוצרים`}), ...badges, el("span",{class:"ar",text:shut ? "◂" : "▾"})),
 shut ? null : el("div",{class:"list"}, nodesFor(arr)));
 }));
 } else host.replaceChildren(el("div",{class:"list"}, nodesFor(list)));
@@ -1016,7 +1052,7 @@ el("button",{class:"btn ghost",type:"button","aria-label":"הסרה "+x.text,onc
 }
 /* ---------- edit sheet ---------- */
 function fillSelect(sel, opts){ sel.replaceChildren(...opts.map(o => el("option",{value:o,text:o}))); }
-fillSelect($("#f-loc"), LOCS); fillSelect($("#f-cat"), CATS); fillSelect($("#f-unit"), UNITS);
+fillSelect($("#f-loc"), LOCS); fillCats(); fillSelect($("#f-unit"), UNITS);
 const unitPrice = e => e.q > 0 ? e.p / e.q : e.p;
 const money = n => "₪" + (Math.round(n * 100) / 100).toLocaleString("he-IL", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
 function storeAvg(it){
@@ -1066,6 +1102,7 @@ const b = $("#del");
 if (!b.classList.contains("armed")){ b.classList.add("armed"); b.textContent = "לחצו שוב למחיקה"; return; }
 const id = ui.editId; closeSheet(); await removeDoc("items", id, "המוצר נמחק");
 };
+$("#f-cat").addEventListener("change", e => { if (e.target.value !== "__new") return; e.target.value = CATS.includes("יבשים") ? "יבשים" : CATS[0]; addCat(n => { fillCats(); $("#f-cat").value = n; }); });
 $("#item-form").addEventListener("submit", async e => {
 e.preventDefault();
 const name = $("#f-name").value.trim(); if (!name) return;
@@ -1079,6 +1116,7 @@ updated: Date.now(), created: prev?.created || Date.now(), by: prev?.by || meEma
 };
 const id = ui.editId || newId();
 pending.delete(id); clearTimeout(timers.get(id));
+{ const o = getOpen(); o.add(data.category); setOpen(o); }
 closeSheet();
 try { await save("items", id, data); toast(prev ? "נשמר" : `${name} נוסף למזווה`); if (!prev) award("newitem"); else if (!prev.expiry && data.expiry) award("expiry"); } catch {}
 });
@@ -1404,7 +1442,7 @@ console.error(err);
 let msg = String((err && (err.message || err.code)) || err || "").slice(0, 200);
 let ac = "אתחול App Check: " + (acErr ? "נכשל (" + acErr.slice(0,120) + ")" : appCheck ? "הצליח" : "לא בוצע");
 if (appCheck){ try { const t = await acMod.getToken(appCheck, false); ac += " · טוקן: " + (t && t.token ? "התקבל" : "ריק"); } catch(e2){ ac += " · טוקן נכשל: " + String((e2 && (e2.code || e2.message)) || e2).slice(0,160); } }
-msg += " | " + ac + " | גרסה 44";
+msg += " | " + ac + " | גרסה 45";
 st.replaceChildren(el("div",{class:"scan-result err"}, el("strong",{text:errText(err)}), msg ? el("small",{text:msg}) : null));
 $("#rc-start").hidden = false; rcDone("🧾 קריאת הקבלה נכשלה · לחצו לפתיחה");
 } finally { rcBusy = false; }
@@ -3357,8 +3395,9 @@ $("#tr-close").onclick = () => { $("#tr-overlay").hidden = true; };
 $("#tr-overlay").addEventListener("click", e => { if (e.target.id === "tr-overlay") $("#tr-overlay").hidden = true; });
 
 /* ---------- what's new ---------- */
-const APP_VER = 44;
+const APP_VER = 45;
 const WHATS_NEW = [
+{ v: 45, title: "המלאי בתיקיות", items: ["🗂 המלאי מוצג בתיקיות לפי קטגוריה: לוחצים על תיקייה ורואים את המוצרים בפירוט", "🏷 קטגוריות חדשות: ממרחים ומוצרי יסוד, ואפשר להוסיף קטגוריות משלכם (הגדרות ← קטגוריות)", "⚠ בכל תיקייה סימון של מה שפג, עומד לפוג או חסר"] },
 { v: 44, title: "רשימה קצרה ונוחה יותר", items: ["🔎 חיפוש חכם: כתיב מלא/חסר, כמה מילים, חיפוש לפי מיקום וחיפושים אחרונים", "🧩 איחוד כפילויות (בהגדרות)", "⚡ קיצורי דרך בלחיצה ארוכה על האייקון: קבלה, קניות, מוצר חדש", "⏳ שלד טעינה במקום מסך ריק", "☰ תצוגה קומפקטית: שורה אחת למוצר, נקודה צבעונית לסטטוס, ולחיצה על השורה פותחת פרטים", "📂 קטגוריות ניתנות לכיווץ (מיון \"לפי קטגוריה\")", "⋯ כפתורי נגמר/זרקתי מוסתרים מאחורי ⋯ והשורות נמוכות יותר", "🔮 תווית החיזוי קוצרה ולא נחתכת"] },
 { v: 43, title: "חוויה מקצועית יותר", items: ["👆 החלקה על מוצר: ימינה = נגמר, שמאלה = זרקתי", "⠿ גרירה לשינוי סדר פריטים ברשימת הקניות", "🔆 מצב קריאה גדולה בסופר", "🍳 כפתור \"מה לבשל מהדברים שפגים\"", "📊 סיכום שבועי בימי שישי ושבת", "🕑 \"מה קרה לאחרונה\" בהגדרות", "💾 גיבוי אוטומטי שבועי עם שחזור", "💰 מחיר ליחידה והחנות הזולה במצב בסופר"] },
 { v: 42, title: "הגדרות, סל מחזור וייבוא", items: ["⚙️ מסך הגדרות אחד: תצוגה, מיון ברירת מחדל, התראת תוקף, תקציבים וגיבוי", "🗑 סל מחזור: מה שנמחק נשמר 30 יום ואפשר להחזיר אותו", "📥 ייבוא מוצרים מקובץ CSV (בתוך גיבוי וייצוא)", "✍️ השלמה אוטומטית משמות קודמים בהוספת מוצר ופריט לרשימה"] },
@@ -3665,6 +3704,33 @@ else if (a === "receipt") openReceipt();
 else if (a === "add") openSheet();
 }, 300);
 })();
+
+/* ---------- manage categories ---------- */
+function addCat(done){
+hmForm("קטגוריה חדשה", [{ id: "n", label: "שם הקטגוריה (למשל: ממרחים)", type: "text", required: true }], async v => {
+const n = String(v.n || "").trim().slice(0, 24);
+if (n.length < 2){ toast("השם קצר מדי"); return false; }
+if (CATS.includes(n)){ toast("הקטגוריה כבר קיימת"); return false; }
+await saveSettings({ cats: [...XCATS, n] }); applyCats([...XCATS, n].filter((x, i, a) => a.indexOf(x) === i)); try { localStorage.setItem("xcats", JSON.stringify(XCATS)); } catch {}
+render(); toast(`נוספה קטגוריה: ${n}`);
+if (done) done(n);
+});
+}
+function renderCatMgr(){
+const box = $("#cat-list");
+box.replaceChildren(el("div",{class:"hint",text:"ברירת מחדל:"}), el("div",{style:"display:flex;flex-wrap:wrap;gap:6px"}, BASE_CATS.map(c => el("span",{class:"chip",text:`${CAT_EMOJI[c] || ""} ${c}`}))),
+el("div",{class:"hint",style:"margin-top:6px",text:"שלכם:"}),
+...(XCATS.length ? XCATS.map(c => el("div",{class:"set-row"}, el("span",{text:`🏷 ${c} · ${items.filter(it => it.category === c).length} מוצרים`}), el("button",{class:"btn ghost",type:"button",text:"מחיקה",onclick:async () => {
+const used = items.filter(it => it.category === c);
+if (!(await askOk(`למחוק את "${c}"?`, used.length ? `${used.length} מוצרים יועברו ל"אחר".` : "הקטגוריה ריקה.", "מחיקה"))) return;
+for (const it of used) await save("items", it.id, { ...strip(it), category: "אחר" }).catch(() => {});
+const nx = XCATS.filter(x => x !== c); await saveSettings({ cats: nx }); applyCats(nx); try { localStorage.setItem("xcats", JSON.stringify(nx)); } catch {} render(); renderCatMgr();
+}}))) : [el("div",{class:"hint",text:"עוד אין. לחצו על ➕ כדי להוסיף."})]));
+}
+$("#set-cat").onclick = () => { closeSettings(); renderCatMgr(); $("#cat-overlay").hidden = false; };
+$("#cat-add").onclick = () => { $("#cat-overlay").hidden = true; addCat(() => { renderCatMgr(); $("#cat-overlay").hidden = false; }); };
+$("#cat-close").onclick = () => { $("#cat-overlay").hidden = true; };
+$("#cat-overlay").addEventListener("click", e => { if (e.target.id === "cat-overlay") $("#cat-overlay").hidden = true; });
 })();
 </script>
 </body>
