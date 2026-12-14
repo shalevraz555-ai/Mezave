@@ -43,5 +43,43 @@
     }
    ]
   }
- }
+ },
+ "shortcuts": [
+  {
+   "name": "צילום קבלה",
+   "short_name": "קבלה",
+   "url": "./?a=receipt",
+   "icons": [
+    {
+     "src": "icon-192.png",
+     "sizes": "192x192",
+     "type": "image/png"
+    }
+   ]
+  },
+  {
+   "name": "רשימת קניות",
+   "short_name": "קניות",
+   "url": "./?a=shop",
+   "icons": [
+    {
+     "src": "icon-192.png",
+     "sizes": "192x192",
+     "type": "image/png"
+    }
+   ]
+  },
+  {
+   "name": "הוספת מוצר",
+   "short_name": "מוצר",
+   "url": "./?a=add",
+   "icons": [
+    {
+     "src": "icon-192.png",
+     "sizes": "192x192",
+     "type": "image/png"
+    }
+   ]
+  }
+ ]
 }
